@@ -11,6 +11,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Install LLVM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm-17 clang-17 lld-17
+          echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
       - name: Cache cargo
         uses: actions/cache@v4
         with:
@@ -32,7 +37,7 @@ jobs:
           echo $! > /tmp/naso.pid
           sleep 3
       - name: Install wrk
-        run: sudo apt-get update && sudo apt-get install -y wrk
+        run: sudo apt-get install -y wrk
       - name: Run wrk benchmark (local)
         run: |
           wrk -t4 -c100 -d10s http://localhost:8099/plaintext

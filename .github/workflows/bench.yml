@@ -19,8 +19,13 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - name: Build Naso compiler
+        run: cargo build --release --bin naso --features llvm
       - name: Build Naso FFI and bench_runner
-        run: cargo build --release -p naso-ffi -p bench_runner
+        run: |
+          mkdir -p /tmp/cargo-target/release
+          cp target/release/naso /tmp/cargo-target/release/
+          cargo build --release -p naso-ffi -p bench_runner
       - name: Start Naso server
         run: |
           ./target/release/bench_runner > /tmp/naso.log 2>&1 &

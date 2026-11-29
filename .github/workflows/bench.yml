@@ -14,7 +14,7 @@ jobs:
       - name: Install LLVM
         run: |
           sudo apt-get update
-          sudo apt-get install -y llvm-17 clang-17 lld-17
+          sudo apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
           echo "LLVM_SYS_150_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
           echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
       - name: Cache cargo

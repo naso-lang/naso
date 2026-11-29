@@ -15,6 +15,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y llvm-17 clang-17 lld-17
+          echo "LLVM_SYS_150_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
           echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
       - name: Cache cargo
         uses: actions/cache@v4

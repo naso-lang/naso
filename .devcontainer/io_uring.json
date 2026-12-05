@@ -1,0 +1,11 @@
+{
+  "name": "Naso io_uring Benchmark",
+  "image": "ubuntu:24.04",
+  "features": {
+    "ghcr.io/devcontainers/features/rust:1": {},
+    "ghcr.io/devcontainers/features/llvm:1": {"version": "17"}
+  },
+  "runArgs": ["--cap-add=SYS_ADMIN", "--security-opt", "seccomp=unconfined"],
+  "postCreateCommand": "cd /workspaces/naso && cargo build --release -p naso-ffi --features io-uring",
+  "remoteUser": "vscode"
+}

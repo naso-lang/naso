@@ -1,0 +1,45 @@
+[package]
+name = "naso-dpdk"
+version = "0.1.0"
+edition = "2021"
+description = "DPDK integration for Naso - Userspace NIC driver for line-rate packet processing"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/naso-lang/naso"
+keywords = ["dpdk", "networking", "userspace", "kernel-bypass", "high-performance"]
+categories = ["network-programming", "system", "high-performance"]
+
+[features]
+default = []
+# DPDK backend requires libdpdk and kernel uio/vfio-pci
+dpdk = ["dep:dpdk-sys", "dep:libc"]
+# Enable eal (Environment Abstraction Layer) initialization
+eal = ["dpdk"]
+# Enable mempool for packet buffers
+mempool = ["dpdk"]
+# Enable ethdev for NIC operations
+ethdev = ["dpdk"]
+# Enable ring for lock-free queues
+ring = ["dpdk"]
+# Enable statistics
+stats = ["dpdk"]
+
+[dependencies]
+dpdk-sys = { version = "0.1.5", optional = true }
+libc = { version = "0.2", optional = true }
+thiserror = "2.0"
+parking_lot = "0.12"
+crossbeam = "0.8"
+bitflags = "2.0"
+serialport = { version = "4.10", optional = true }
+nix = { version = "0.28" }
+
+# For async integration
+async-runtime = { path = "../async-runtime", optional = true }
+
+[build-dependencies]
+cc = "1.0"
+pkg-config = "0.3"
+
+[profile.release]
+lto = true
+codegen-units = 1

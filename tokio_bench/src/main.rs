@@ -1,7 +1,7 @@
 use tokio::net::TcpListener;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-const RESPONSE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nHello World\n";
+const RESPONSE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\nHello World\n";
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
@@ -15,7 +15,7 @@ async fn main() -> std::io::Result<()> {
             let mut buf = [0u8; 1024];
             let _ = socket.read(&mut buf).await;
             let _ = socket.write_all(RESPONSE).await;
-            let _ = socket.shutdown().await;
+            // Don't shutdown - let client close
         });
     }
 }

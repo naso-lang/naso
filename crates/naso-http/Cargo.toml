@@ -1,0 +1,70 @@
+[package]
+name = "naso-http"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/naso-lang/naso"
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = ["std", "http1", "pool", "tls"]
+std = []
+http1 = ["httparse"]
+http2 = ["h2"]
+http3 = ["quinn", "rustls", "tokio"]
+tls = ["rustls", "webpki-roots"]
+compression = ["flate2", "brotli", "zstd"]
+simd = ["naso-simd"]
+pool = ["parking_lot", "dashmap", "tokio"]
+full = ["http1", "http2", "http3", "tls", "compression", "simd", "pool"]
+
+[dependencies]
+# HTTP/1.1 parsing
+httparse = { version = "1.8", optional = true, features = ["std"] }
+
+# HTTP/2
+h2 = { version = "0.4", optional = true }
+
+# HTTP/3 (QUIC)
+quinn = { version = "0.11", optional = true, features = ["rustls", "runtime-tokio"] }
+rustls = { version = "0.23", optional = true, features = ["ring"] }
+webpki-roots = { version = "0.25", optional = true }
+
+# Compression
+flate2 = { version = "1.0", optional = true }
+brotli = { version = "3.4", optional = true }
+zstd = { version = "0.13", optional = true }
+
+# SIMD acceleration (Phase 36)
+naso-simd = { path = "../naso-simd", optional = true }
+
+# Pooling
+parking_lot = { version = "0.12", optional = true }
+dashmap = { version = "6.1", optional = true }
+
+# Async runtime
+tokio = { version = "1.35", features = ["rt", "net", "io-util", "rt-multi-thread", "macros", "io-std"], optional = true }
+bytes = { version = "1.5", features = ["std"] }
+http = { version = "1.1", features = ["std"] }
+http-body = { version = "1.0" }
+http-body-util = { version = "0.1" }
+
+# Utilities
+thiserror = { version = "2.0", features = ["std"] }
+tracing = { version = "0.1", features = ["std"] }
+anyhow = { version = "1.0", features = ["std"] }
+smallvec = { version = "1.0" }
+indexmap = { version = "2.0" }
+rand = { version = "0.8", features = ["std"] }
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["std"] }
+
+# FFI
+libc = { version = "0.2", features = ["std"] }
+
+# Naso dependencies
+naso-ffi = { path = "../naso-ffi", features = ["default-async-mio"] }
+async-runtime = { path = "../async-runtime" }

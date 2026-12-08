@@ -1,0 +1,321 @@
+# GitLab CI Configuration for Naso
+# Place this file at .gitlab-ci.yml in your Naso project
+
+stages:
+  - lint
+  - build
+  - test
+  - quantum
+  - verification
+  - security
+  - package
+  - deploy
+  - release
+
+variables:
+  CARGO_TERM_COLOR: "always"
+  RUSTFLAGS: "-D warnings"
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+
+# Cache cargo registry and build artifacts
+cache:
+  key: "${CI_COMMIT_REF_SLUG}"
+  paths:
+    - .cargo/registry/
+    - target/
+    - ~/.cargo/
+
+# Default image for Rust jobs
+.default-rust: &default_rust
+  image: rust:1.78-slim
+  before_script:
+    - rustup component add rustfmt clippy
+    - cargo --version
+    - rustc --version
+
+# Lint stage
+fmt:
+  <<: *default_rust
+  stage: lint
+  script:
+    - cargo fmt --all -- --check
+  allow_failure: false
+
+clippy:
+  <<: *default_rust
+  stage: lint
+  script:
+    - cargo clippy --all-targets --all-features -- -D warnings
+  allow_failure: false
+
+docs-check:
+  <<: *default_rust
+  stage: lint
+  script:
+    - cargo doc --all-features --no-deps --document-private-items
+  allow_failure: false
+
+# Build stage - multiple targets
+build:linux-gnu:
+  <<: *default_rust
+  stage: build
+  script:
+    - rustup target add x86_64-unknown-linux-gnu
+    - cargo build --all-targets --all-features --target x86_64-unknown-linux-gnu
+    - cargo build --release --all-targets --all-features --target x86_64-unknown-linux-gnu
+  artifacts:
+    paths:
+      - target/x86_64-unknown-linux-gnu/release/naso*
+    expire_in: 1 week
+
+build:linux-musl:
+  <<: *default_rust
+  stage: build
+  script:
+    - apt-get update && apt-get install -y musl-tools
+    - rustup target add x86_64-unknown-linux-musl
+    - cargo build --all-targets --all-features --target x86_64-unknown-linux-musl
+    - cargo build --release --all-targets --all-features --target x86_64-unknown-linux-musl
+  artifacts:
+    paths:
+      - target/x86_64-unknown-linux-musl/release/naso*
+    expire_in: 1 week
+
+build:macos:
+  # Requires macOS runner (configured in GitLab runner)
+  tags:
+    - macos
+  stage: build
+  script:
+    - rustup target add x86_64-apple-darwin aarch64-apple-darwin
+    - cargo build --all-targets --all-features --target x86_64-apple-darwin
+    - cargo build --release --all-targets --all-features --target x86_64-apple-darwin
+    - cargo build --all-targets --all-features --target aarch64-apple-darwin
+    - cargo build --release --all-targets --all-features --target aarch64-apple-darwin
+  artifacts:
+    paths:
+      - target/x86_64-apple-darwin/release/naso*
+      - target/aarch64-apple-darwin/release/naso*
+    expire_in: 1 week
+
+build:windows:
+  # Requires Windows runner
+  tags:
+    - windows
+  stage: build
+  script:
+    - rustup target add x86_64-pc-windows-msvc
+    - cargo build --all-targets --all-features --target x86_64-pc-windows-msvc
+    - cargo build --release --all-targets --all-features --target x86_64-pc-windows-msvc
+  artifacts:
+    paths:
+      - target/x86_64-pc-windows-msvc/release/naso*.exe
+    expire_in: 1 week
+
+# Test stage
+test:linux:
+  <<: *default_rust
+  stage: test
+  script:
+    - cargo test --all-features --target x86_64-unknown-linux-gnu
+  coverage: '/^test result:.*\d+ passed/'
+
+test:macos:
+  tags:
+    - macos
+  stage: test
+  script:
+    - cargo test --all-features --target x86_64-apple-darwin
+
+test:windows:
+  tags:
+    - windows
+  stage: test
+  script:
+    - cargo test --all-features --target x86_64-pc-windows-msvc
+
+# Integration tests
+integration-test:
+  <<: *default_rust
+  stage: test
+  script:
+    - cargo test --all-features --test integration
+  allow_failure: false
+
+# Quantum-specific tests
+quantum-tests:
+  <<: *default_rust
+  stage: quantum
+  image: python:3.11-slim
+  before_script:
+    - pip install qiskit qiskit-aer openqasm3
+    - rustup component add rustfmt clippy
+  script:
+    - cargo test --all-features --test quantum_circuits
+    - cargo test --all-features --test verification
+    # Compare with Qiskit (optional)
+    - cargo test --all-features --test qiskit_comparison || true
+  allow_failure: true
+
+# SMT Verification tests
+verification-tests:
+  <<: *default_rust
+  stage: verification
+  before_script:
+    - apt-get update && apt-get install -y z3 libz3-dev
+    - wget -q https://github.com/cvc5/cvc5/releases/download/cvc5-1.0.8/cvc5-Linux-static.zip
+    - unzip -q cvc5-Linux-static.zip
+    - mv cvc5 /usr/local/bin/
+    - rustup component add rustfmt clippy
+  script:
+    - cargo test --all-features --test smt_verification
+    - cargo test --all-features --test contracts
+  allow_failure: false
+
+# Security audit
+security-audit:
+  <<: *default_rust
+  stage: security
+  script:
+    - cargo install cargo-audit cargo-deny
+    - cargo audit
+    - cargo deny check
+  allow_failure: false
+
+# Package stage
+package:vscode:
+  image: node:20-slim
+  stage: package
+  script:
+    - cd vscode-naso
+    - npm ci
+    - npm run compile
+    - npm run lint
+    - npm test
+    - npx vsce package --no-dependencies
+  artifacts:
+    paths:
+      - vscode-naso/*.vsix
+    expire_in: 1 week
+
+package:intellij:
+  image: gradle:8-jdk17
+  stage: package
+  script:
+    - cd intellij-naso
+    - ./gradlew buildPlugin verifyPlugin test
+  artifacts:
+    paths:
+      - intellij-naso/build/distributions/*.zip
+    expire_in: 1 week
+
+package:docs:
+  <<: *default_rust
+  stage: package
+  script:
+    - cargo doc --all-features --no-deps
+    - cargo install cargo-deadlinks
+    - cargo deadlinks --doc
+  artifacts:
+    paths:
+      - target/doc/
+    expire_in: 1 week
+
+# Deploy to package registry (on tags)
+deploy:crates:
+  <<: *default_rust
+  stage: deploy
+  only:
+    - tags
+  script:
+    - cargo publish --all-features
+  environment:
+    name: crates.io
+  when: manual
+
+deploy:vscode:
+  image: node:20-slim
+  stage: deploy
+  only:
+    - tags
+  script:
+    - cd vscode-naso
+    - npx vsce publish -p $VSCE_TOKEN
+  environment:
+    name: vscode-marketplace
+  when: manual
+
+deploy:intellij:
+  image: gradle:8-jdk17
+  stage: deploy
+  only:
+    - tags
+  script:
+    - cd intellij-naso
+    - ./gradlew publishPlugin -Ptoken=$JETBRAINS_TOKEN
+  environment:
+    name: jetbrains-marketplace
+  when: manual
+
+deploy:pages:
+  <<: *default_rust
+  stage: deploy
+  only:
+    - main
+  script:
+    - cargo doc --all-features --no-deps
+    - mkdir -p public
+    - cp -r target/doc/* public/
+  artifacts:
+    paths:
+      - public/
+  environment:
+    name: github-pages
+    url: https://nasolang.org/docs
+
+# Release job
+release:
+  stage: release
+  only:
+    - tags
+  script:
+    - echo "Creating release for $CI_COMMIT_TAG"
+    - cargo build --release --all-targets --all-features
+    - cd target/release
+    - sha256sum naso* > checksums.txt
+    - cargo install cargo-changelog
+    - cargo changelog --tag $CI_COMMIT_TAG > CHANGELOG.md
+  artifacts:
+    paths:
+      - target/release/naso*
+      - target/release/checksums.txt
+      - CHANGELOG.md
+    expire_in: 1 year
+
+# Notify on failure
+notify:slack:
+  image: curlimages/curl:latest
+  stage: release
+  when: on_failure
+  script:
+    - |
+      curl -X POST -H 'Content-type: application/json' \
+        --data '{"text":"Pipeline failed: '"$CI_PROJECT_NAME"'/'"$CI_COMMIT_REF_NAME"' ('"$CI_PIPELINE_URL"')"}' \
+        $SLACK_WEBHOOK
+  only:
+    - main
+    - tags
+
+# Scheduled pipeline for nightly builds
+nightly:
+  <<: *default_rust
+  stage: build
+  only:
+    - schedules
+  variables:
+    RUSTUP_TOOLCHAIN: nightly
+  script:
+    - cargo build --all-targets --all-features
+    - cargo test --all-features
+  allow_failure: true

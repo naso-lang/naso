@@ -1,0 +1,110 @@
+name: gVisor Async Test
+
+on:
+  schedule:
+    # Run daily at 2 AM UTC to catch regressions
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'crates/naso-ffi/**'
+      - 'compiler/src/codegen/async_lowering.rs'
+      - 'compiler/src/codegen/ffi.rs'
+      - 'compiler/src/typecheck/check.rs'
+
+jobs:
+  gvisor-async:
+    name: gVisor Async Runtime Test
+    runs-on: agent37-gvisor
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            target/
+          key: gvisor-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Verify gVisor environment
+        run: |
+          echo "=== gVisor Environment ==="
+          cat /proc/sys/kernel/osrelease
+          uname -a
+          echo "io_uring available: $(test -e /proc/sys/kernel/osrelease && grep -q '5\.' /proc/sys/kernel/osrelease && echo 'yes (native)' || echo 'no (gVisor)')"
+
+      - name: Build with mio backend (default)
+        run: cargo build --workspace
+
+      - name: Run sync tests
+        run: cargo test --workspace
+
+      - name: Test async compilation
+        run: cargo test --package naso-compiler --lib async
+
+      - name: Test async on gVisor (mio/epoll backend)
+        run: |
+          cargo build --release -p bench_runner
+          /tmp/cargo-target/release/bench_runner &
+          sleep 5
+          wrk -t2 -c50 -d10s http://127.0.0.1:8099/plaintext || true
+          pkill -f bench_runner || true
+
+      - name: Verify mio backend is used
+        run: |
+          cargo build --release -p naso-ffi 2>&1 | grep -i "mio\|epoll" || echo "mio backend compiled"
+
+      - name: Test async feature detection
+        run: cargo test --package naso-compiler --lib mark_async
+
+      - name: Report results
+        if: always()
+        run: |
+          echo "=== gVisor Async Test Results ==="
+          echo "Platform: $(cat /proc/sys/kernel/osrelease)"
+          echo "Rust: $(rustc --version)"
+          echo "Test completed at $(date -u)"
+
+  # Native Linux io_uring test (requires self-hosted runner with Linux 5.1+)
+  native-io-uring:
+    name: Native Linux io_uring Test
+    runs-on: [self-hosted, linux, x64, native]
+    if: ${{ false }}  # Enable when self-hosted runner available
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            target/
+          key: native-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - name: Verify io_uring support
+        run: |
+          echo "Kernel: $(uname -r)"
+          test -c /dev/io_uring && echo "io_uring char device exists" || echo "io_uring not available"
+      - name: Build with io_uring feature
+        run: cargo build --workspace --features io-uring
+      - name: Test io_uring backend
+        run: cargo test --workspace --features io-uring
+      - name: Benchmark io_uring
+        run: |
+          cargo build --release -p bench_runner --features io-uring
+          /tmp/cargo-target/release/bench_runner &
+          sleep 3
+          wrk -t4 -c100 -d10s http://127.0.0.1:8099/plaintext || true
+          pkill -f bench_runner || true

@@ -576,20 +576,23 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
         let int_type = value_builder
             .type_lowering()
             .int_type(crate::codegen::abi::IntWidth::I64);
-        let ptr_type = value_builder
+        let i8_type = value_builder
             .type_lowering()
-            .ptr_type(int_type.into(), AddressSpace::from(0));
+            .int_type(crate::codegen::abi::IntWidth::I8);
+        let i8_ptr_type = value_builder
+            .type_lowering()
+            .ptr_type(i8_type.into(), AddressSpace::from(0));
         let fn_type = int_type.fn_type(
             &[
                 int_type.into(),           // fd
-                ptr_type.into(),           // buf_ptr
+                i8_ptr_type.into(),        // buf_ptr
                 int_type.into(),           // len
-                ptr_type.into(),           // callback (function pointer as *u8)
+                i8_ptr_type.into(),        // callback (function pointer as *u8)
             ],
             false,
         );
         self.module_builder
-            .get_or_declare_ffi_function("naso_read_uring", fn_type)
+            .get_or_declare_ffi_function("naso_read_async", fn_type)
     }
 
     fn get_or_declare_naso_write_async(
@@ -599,20 +602,23 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
         let int_type = value_builder
             .type_lowering()
             .int_type(crate::codegen::abi::IntWidth::I64);
-        let ptr_type = value_builder
+        let i8_type = value_builder
             .type_lowering()
-            .ptr_type(int_type.into(), AddressSpace::from(0));
+            .int_type(crate::codegen::abi::IntWidth::I8);
+        let i8_ptr_type = value_builder
+            .type_lowering()
+            .ptr_type(i8_type.into(), AddressSpace::from(0));
         let fn_type = int_type.fn_type(
             &[
                 int_type.into(),           // fd
-                ptr_type.into(),           // buf_ptr
+                i8_ptr_type.into(),        // buf_ptr
                 int_type.into(),           // len
-                ptr_type.into(),           // callback (function pointer as *u8)
+                i8_ptr_type.into(),        // callback (function pointer as *u8)
             ],
             false,
         );
         self.module_builder
-            .get_or_declare_ffi_function("naso_write_uring", fn_type)
+            .get_or_declare_ffi_function("naso_write_async", fn_type)
     }
 
     fn get_or_declare_naso_runtime_new(

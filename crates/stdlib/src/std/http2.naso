@@ -1,0 +1,471 @@
+// ============================================================================
+// Naso HTTP/2 Multiplexing - Phase 37.2
+// ============================================================================
+// Single connection, prioritized streams, server push, header compression
+// ============================================================================
+
+extern "C" {
+    // Connection management
+    fn naso_http2_connect(addr: *const u8, addr_len: usize, settings_ptr: *const u8, settings_len: usize) -> u64;
+    fn naso_http2_close(conn: u64, error_code: u32, debug_data: *const u8, debug_len: usize) -> u64;
+    fn naso_http2_is_alive(conn: u64) -> u8;
+    
+    // Stream management
+    fn naso_http2_open_stream(conn: u64, priority: u8, depends_on: u32, exclusive: u8) -> u32;
+    fn naso_http2_close_stream(conn: u64, stream_id: u32, error_code: u32) -> u64;
+    fn naso_http2_reset_stream(conn: u64, stream_id: u32, error_code: u32) -> u64;
+    
+    // Request/Response
+    fn naso_http2_send_headers(
+        conn: u64, stream_id: u32,
+        headers_ptr: *const u8, headers_len: usize,
+        end_stream: u8
+    ) -> u64;
+    fn naso_http2_send_data(
+        conn: u64, stream_id: u32,
+        data_ptr: *const u8, data_len: usize,
+        end_stream: u8
+    ) -> u64;
+    fn naso_http2_recv_headers(
+        conn: u64, stream_id: u32,
+        headers_ptr: *mut u8, headers_max_len: usize
+    ) -> u64;
+    fn naso_http2_recv_data(
+        conn: u64, stream_id: u32,
+        data_ptr: *mut u8, data_max_len: usize
+    ) -> u64;
+    
+    // Settings
+    fn naso_http2_send_settings(conn: u64, settings_ptr: *const u8, settings_len: usize) -> u64;
+    fn naso_http2_get_remote_settings(conn: u64, settings_ptr: *mut u8) -> u64;
+    fn naso_http2_ack_settings(conn: u64) -> u64;
+    
+    // Flow control
+    fn naso_http2_get_window(conn: u64, stream_id: u32) -> u32;
+    fn naso_http2_update_window(conn: u64, stream_id: u32, increment: u32) -> u64;
+    
+    // Priority
+    fn naso_http2_set_priority(conn: u64, stream_id: u32, depends_on: u32, weight: u8, exclusive: u8) -> u64;
+    
+    // Server push
+    fn naso_http2_push_promise(
+        conn: u64, stream_id: u32, promised_stream_id: u32,
+        headers_ptr: *const u8, headers_len: usize
+    ) -> u64;
+    
+    // Ping
+    fn naso_http2_ping(conn: u64, data: *const u8, ack: u8) -> u64;
+    
+    // GoAway
+    fn naso_http2_send_goaway(conn: u64, last_stream_id: u32, error_code: u32, debug_data: *const u8, debug_len: usize) -> u64;
+    
+    // Stats
+    fn naso_http2_get_stream_count(conn: u64) -> u32;
+    fn naso_http2_get_stats(conn: u64, stats_ptr: *mut u8) -> u64;
+}
+
+// HTTP/2 settings
+struct Http2Settings {
+    header_table_size: u32,
+    enable_push: u8,
+    max_concurrent_streams: u32,
+    initial_window_size: u32,
+    max_frame_size: u32,
+    max_header_list_size: u32,
+}
+
+impl Http2Settings {
+    pub fn default() -> Self {
+        Http2Settings {
+            header_table_size: 4096,
+            enable_push: 1,
+            max_concurrent_streams: 100,
+            initial_window_size: 65535,
+            max_frame_size: 16384,
+            max_header_list_size: 8192,
+        }
+    }
+    
+    pub fn serialize(&self) -> [u8; 128] {
+        let mut buf = [0u8; 128];
+        let mut pos = 0;
+        
+        // Encode as varint pairs (setting_id, value)
+        macro_rules! put_setting {
+            ($id:expr, $val:expr) => {
+                buf[pos] = $id; pos += 1;
+                buf[pos] = ($val >> 24) as u8; pos += 1;
+                buf[pos] = ($val >> 16) as u8; pos += 1;
+                buf[pos] = ($val >> 8) as u8; pos += 1;
+                buf[pos] = $val as u8; pos += 1;
+            };
+        }
+        
+        put_setting!(0x1, self.header_table_size);
+        put_setting!(0x2, self.enable_push as u32);
+        put_setting!(0x3, self.max_concurrent_streams);
+        put_setting!(0x4, self.initial_window_size);
+        put_setting!(0x5, self.max_frame_size);
+        put_setting!(0x6, self.max_header_list_size);
+        
+        buf
+    }
+}
+
+// HTTP/2 stream state
+struct Http2StreamState {
+    IDLE: u8 = 0,
+    RESERVED_LOCAL: u8 = 1,
+    RESERVED_REMOTE: u8 = 2,
+    OPEN: u8 = 3,
+    HALF_CLOSED_LOCAL: u8 = 4,
+    HALF_CLOSED_REMOTE: u8 = 5,
+    CLOSED: u8 = 6,
+}
+
+const H2_STREAM_STATE: Http2StreamState = Http2StreamState {};
+
+// HTTP/2 frame types
+struct Http2FrameType {
+    DATA: u8 = 0x0,
+    HEADERS: u8 = 0x1,
+    PRIORITY: u8 = 0x2,
+    RST_STREAM: u8 = 0x3,
+    SETTINGS: u8 = 0x4,
+    PUSH_PROMISE: u8 = 0x5,
+    PING: u8 = 0x6,
+    GOAWAY: u8 = 0x7,
+    WINDOW_UPDATE: u8 = 0x8,
+    CONTINUATION: u8 = 0x9,
+}
+
+const H2_FRAME: Http2FrameType = Http2FrameType {};
+
+// HTTP/2 error codes
+struct Http2ErrorCode {
+    NO_ERROR: u32 = 0x0,
+    PROTOCOL_ERROR: u32 = 0x1,
+    INTERNAL_ERROR: u32 = 0x2,
+    FLOW_CONTROL_ERROR: u32 = 0x3,
+    SETTINGS_TIMEOUT: u32 = 0x4,
+    STREAM_CLOSED: u32 = 0x5,
+    FRAME_SIZE_ERROR: u32 = 0x6,
+    REFUSED_STREAM: u32 = 0x7,
+    CANCEL: u32 = 0x8,
+    COMPRESSION_ERROR: u32 = 0x9,
+    CONNECT_ERROR: u32 = 0xA,
+    ENHANCE_YOUR_CALM: u32 = 0xB,
+    INADEQUATE_SECURITY: u32 = 0xC,
+    HTTP_1_1_REQUIRED: u32 = 0xD,
+}
+
+const H2_ERROR: Http2ErrorCode = Http2ErrorCode {};
+
+// ============================================================================
+// High-level HTTP/2 Client
+// ============================================================================
+
+struct Http2Client {
+    conn: u64,
+    settings: Http2Settings,
+    remote_settings: Http2Settings,
+    streams: [Http2Stream; 100],
+    stream_count: u32,
+    next_stream_id: u32,
+    window_size: u32,
+}
+
+struct Http2Stream {
+    id: u32,
+    state: u8,
+    priority: u8,
+    depends_on: u32,
+    request_headers: [u8; 2048],
+    request_headers_len: usize,
+    response_headers: [u8; 2048],
+    response_headers_len: usize,
+    request_body: [u8; 16384],
+    request_body_len: usize,
+    response_body: [u8; 16384],
+    response_body_len: usize,
+}
+
+impl Http2Client {
+    pub fn connect(host: &str, port: u16) -> Result<Self, HttpError> {
+        let addr = format!("{}:{}", host, port);
+        let settings = Http2Settings::default();
+        let settings_bytes = settings.serialize();
+        
+        let conn = naso_http2_connect(addr as *u8, addr.len(), settings_bytes as *u8, settings_bytes.len());
+        if conn == 0 {
+            return Err(HttpError::ConnectionFailed);
+        }
+        
+        let mut client = Http2Client {
+            conn,
+            settings,
+            remote_settings: Http2Settings::default(),
+            streams: [Http2Stream { id: 0, state: 0, priority: 0, depends_on: 0, request_headers: [0; 2048], request_headers_len: 0, response_headers: [0; 2048], response_headers_len: 0, request_body: [0; 16384], request_body_len: 0, response_body: [0; 16384], response_body_len: 0 }; 100],
+            stream_count: 0,
+            next_stream_id: 1,  // Client initiates odd stream IDs
+            window_size: 65535,
+        };
+        
+        // Wait for settings ACK
+        client.wait_for_settings_ack();
+        
+        Ok(client)
+    }
+    
+    fn wait_for_settings_ack(&mut self) {
+        // In real impl, would wait for SETTINGS ACK frame
+    }
+    
+    pub fn request(&mut self, req: Http2Request) -> Result<Http2Response, HttpError> {
+        if self.stream_count >= 100 {
+            return Err(HttpError::MaxStreamsExceeded);
+        }
+        
+        // Open new stream
+        let stream_id = naso_http2_open_stream(self.conn, req.priority, 0, 0);
+        if stream_id == 0 {
+            return Err(HttpError::StreamCreationFailed);
+        }
+        
+        // Store stream
+        let idx = self.stream_count as usize;
+        self.streams[idx] = Http2Stream {
+            id: stream_id,
+            state: H2_STREAM_STATE.OPEN,
+            priority: req.priority,
+            depends_on: 0,
+            request_headers: [0; 2048],
+            request_headers_len: 0,
+            response_headers: [0; 2048],
+            response_headers_len: 0,
+            request_body: [0; 16384],
+            request_body_len: 0,
+            response_body: [0; 16384],
+            response_body_len: 0,
+        };
+        self.stream_count += 1;
+        self.next_stream_id += 2;
+        
+        // Send headers
+        let headers_bytes = req.headers.serialize();
+        let result = naso_http2_send_headers(self.conn, stream_id, headers_bytes as *u8, headers_bytes.len(), if req.body_len == 0 { 1 } else { 0 });
+        if result == 0 {
+            return Err(HttpError::HeadersFailed);
+        }
+        
+        // Send body if present
+        if req.body_len > 0 {
+            let result = naso_http2_send_data(self.conn, stream_id, req.body as *u8, req.body_len, 1);
+            if result == 0 {
+                return Err(HttpError::DataFailed);
+            }
+        }
+        
+        // Receive response headers
+        let mut resp_headers_buf = [0u8; 2048];
+        let hlen = naso_http2_recv_headers(self.conn, stream_id, resp_headers_buf as *mut u8, resp_headers_buf.len());
+        if hlen == 0 {
+            return Err(HttpError::ResponseFailed);
+        }
+        
+        // Receive response body
+        let mut resp_body_buf = [0u8; 16384];
+        let blen = naso_http2_recv_data(self.conn, stream_id, resp_body_buf as *mut u8, resp_body_buf.len());
+        
+        // Update stream state
+        self.streams[idx].state = H2_STREAM_STATE.HALF_CLOSED_REMOTE;
+        
+        Ok(Http2Response {
+            stream_id,
+            status: 200,  // Would parse from headers
+            headers: HttpHeaders::new(),
+            body: resp_body_buf,
+            body_len: blen as usize,
+        })
+    }
+    
+    pub fn send_data(&mut self, stream_id: u32, data: &[u8], end_stream: u8) -> Result<(), HttpError> {
+        // Check flow control window
+        let window = naso_http2_get_window(self.conn, stream_id);
+        if window < data.len() as u32 {
+            return Err(HttpError::FlowControlError);
+        }
+        
+        let result = naso_http2_send_data(self.conn, stream_id, data as *u8, data.len(), end_stream);
+        if result == 0 {
+            return Err(HttpError::DataFailed);
+        }
+        
+        Ok(())
+    }
+    
+    pub fn recv_data(&mut self, stream_id: u32, buf: &mut [u8]) -> Result<usize, HttpError> {
+        let len = naso_http2_recv_data(self.conn, stream_id, buf as *mut u8, buf.len());
+        if len == 0 && buf.len() > 0 {
+            return Err(HttpError::StreamClosed);
+        }
+        Ok(len as usize)
+    }
+    
+    pub fn close_stream(&mut self, stream_id: u32) -> Result<(), HttpError> {
+        let result = naso_http2_close_stream(self.conn, stream_id, H2_ERROR.NO_ERROR);
+        if result == 0 {
+            return Err(HttpError::StreamCloseFailed);
+        }
+        
+        // Update local state
+        for i in 0..self.stream_count {
+            if self.streams[i as usize].id == stream_id {
+                self.streams[i as usize].state = H2_STREAM_STATE.CLOSED;
+                break;
+            }
+        }
+        
+        Ok(())
+    }
+    
+    pub fn update_window(&mut self, stream_id: u32, increment: u32) -> Result<(), HttpError> {
+        let result = naso_http2_update_window(self.conn, stream_id, increment);
+        if result == 0 {
+            return Err(HttpError::WindowUpdateFailed);
+        }
+        Ok(())
+    }
+    
+    pub fn ping(&mut self, data: [u8; 8]) -> Result<(), HttpError> {
+        let result = naso_http2_ping(self.conn, data as *u8, 0);
+        if result == 0 {
+            return Err(HttpError::PingFailed);
+        }
+        // Would wait for PING ACK
+        Ok(())
+    }
+    
+    pub fn goaway(&mut self, error_code: u32, debug: &str) -> Result<(), HttpError> {
+        let result = naso_http2_send_goaway(self.conn, self.next_stream_id - 2, error_code, debug as *u8, debug.len());
+        if result == 0 {
+            return Err(HttpError::GoAwayFailed);
+        }
+        Ok(())
+    }
+    
+    pub fn get_stream_count(&self) -> u32 {
+        naso_http2_get_stream_count(self.conn)
+    }
+    
+    pub fn is_alive(&self) -> bool {
+        naso_http2_is_alive(self.conn) != 0
+    }
+    
+    pub fn close(&mut self) {
+        naso_http2_close(self.conn, H2_ERROR.NO_ERROR, 0 as *u8, 0);
+        self.conn = 0;
+    }
+}
+
+impl Drop for Http2Client {
+    fn drop(&mut self) {
+        if self.conn != 0 {
+            self.goaway(H2_ERROR.NO_ERROR, "Client closing").ok();
+            self.close();
+        }
+    }
+}
+
+// ============================================================================
+// HTTP/2 Request/Response Types
+// ============================================================================
+
+struct Http2Request {
+    method: u8,
+    path: [u8; 256],
+    path_len: usize,
+    headers: HttpHeaders,
+    body: [u8; 16384],
+    body_len: usize,
+    priority: u8,
+    depends_on: u32,
+}
+
+impl Http2Request {
+    pub fn get(path: &str) -> Self {
+        let mut req = Http2Request {
+            method: 0,  // GET
+            path: [0; 256],
+            path_len: 0,
+            headers: HttpHeaders::new(),
+            body: [0; 16384],
+            body_len: 0,
+            priority: 0,
+            depends_on: 0,
+        };
+        let path_bytes = path.as_bytes();
+        req.path_len = path_bytes.len().min(256);
+        req.path[..req.path_len].copy_from_slice(&path_bytes[..req.path_len]);
+        req.header(":method", "GET");
+        req.header(":path", path);
+        req.header(":scheme", "https");
+        req.header(":authority", "localhost");
+        req
+    }
+    
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        if self.headers.count < 64 {
+            let mut h = HttpHeader {
+                name: [0; 128],
+                name_len: 0,
+                value: [0; 512],
+                value_len: 0,
+            };
+            let name_bytes = name.as_bytes();
+            let value_bytes = value.as_bytes();
+            h.name_len = name_bytes.len().min(128);
+            h.value_len = value_bytes.len().min(512);
+            h.name[..h.name_len].copy_from_slice(&name_bytes[..h.name_len]);
+            h.value[..h.value_len].copy_from_slice(&value_bytes[..h.value_len]);
+            self.headers.headers[self.headers.count] = h;
+            self.headers.count += 1;
+        }
+        self
+    }
+    
+    pub fn body(mut self, body: &[u8]) -> Self {
+        let len = body.len().min(16384);
+        self.body[..len].copy_from_slice(&body[..len]);
+        self.body_len = len;
+        self
+    }
+}
+
+struct Http2Response {
+    stream_id: u32,
+    status: u16,
+    headers: HttpHeaders,
+    body: [u8; 16384],
+    body_len: usize,
+}
+
+impl Http2Response {
+    pub fn status(&self) -> u16 { self.status }
+    pub fn body(&self) -> &[u8] { &self.body[..self.body_len] }
+}
+
+enum HttpError {
+    ConnectionFailed,
+    StreamCreationFailed,
+    HeadersFailed,
+    DataFailed,
+    ResponseFailed,
+    FlowControlError,
+    StreamClosed,
+    StreamCloseFailed,
+    WindowUpdateFailed,
+    PingFailed,
+    GoAwayFailed,
+    MaxStreamsExceeded,
+}

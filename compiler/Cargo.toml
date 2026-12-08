@@ -7,7 +7,7 @@ rust-version = "1.98"
 [features]
 default = []
 llvm = ["dep:inkwell"]
-cranelift = ["dep:cranelift", "dep:cranelift-jit", "dep:cranelift-module", "dep:cranelift-native"]
+cranelift = ["dep:cranelift", "dep:cranelift-jit", "dep:cranelift-module", "dep:cranelift-native", "serde"]
 # Enables `runtime::jit`, which declares extern "C" symbols that no library in this
 # repository provides. OFF by default because `--features cranelift` otherwise fails
 # to link; see `src/runtime/jit/mod.rs` for what implementing it would require.

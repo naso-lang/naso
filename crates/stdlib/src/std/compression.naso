@@ -1,0 +1,439 @@
+// ============================================================================
+// Naso Request/Response Compression - Phase 37.6
+// ============================================================================
+// Transparent compression with SIMD acceleration (Phase 36 integration)
+// Algorithms: gzip, deflate, brotli, zstd
+// ============================================================================
+
+extern "C" {
+    // One-shot compression
+    fn naso_compress(
+        algo: u8,
+        level: i32,
+        input: *const u8, input_len: usize,
+        output: *mut u8, output_max_len: usize
+    ) -> u64;
+    fn naso_decompress(
+        algo: u8,
+        input: *const u8, input_len: usize,
+        output: *mut u8, output_max_len: usize
+    ) -> u64;
+    
+    // Streaming compression
+    fn naso_compressor_create(algo: u8, level: i32) -> u64;
+    fn naso_compressor_write(comp: u64, input: *const u8, input_len: usize) -> u64;
+    fn naso_compressor_finish(comp: u64, output: *mut u8, output_max_len: usize) -> u64;
+    fn naso_compressor_free(comp: u64) -> u64;
+    
+    // Streaming decompression
+    fn naso_decompressor_create(algo: u8) -> u64;
+    fn naso_decompressor_read(decomp: u64, input: *const u8, input_len: usize, output: *mut u8, output_max_len: usize) -> u64;
+    fn naso_decompressor_free(decomp: u64) -> u64;
+    
+    // SIMD-accelerated (Phase 36)
+    fn naso_simd_lz4_compress(input: *const u8, input_len: usize, output: *mut u8, output_max_len: usize) -> u64;
+    fn naso_simd_lz4_decompress(input: *const u8, input_len: usize, output: *mut u8, output_max_len: usize) -> u64;
+    
+    // Compression ratio estimation
+    fn naso_compression_estimate_ratio(input: *const u8, input_len: usize, algo: u8) -> f32;
+    
+    // Middleware
+    fn naso_compression_middleware_create(config_ptr: *const u8, config_len: usize) -> u64;
+    fn naso_compression_middleware_process_request(
+        mw: u64,
+        encoding_ptr: *const u8, encoding_len: usize,
+        body_ptr: *mut u8, body_len: usize, body_max_len: usize
+    ) -> u64;
+    fn naso_compression_middleware_process_response(
+        mw: u64,
+        accept_encoding_ptr: *const u8, accept_encoding_len: usize,
+        content_type_ptr: *const u8, content_type_len: usize,
+        body_ptr: *mut u8, body_len: usize, body_max_len: usize,
+        out_algo_ptr: *mut u8
+    ) -> u64;
+    fn naso_compression_middleware_free(mw: u64) -> u64;
+}
+
+// Compression algorithms
+struct CompressionAlgorithm {
+    IDENTITY: u8 = 0,
+    GZIP: u8 = 1,
+    DEFLATE: u8 = 2,
+    BROTLI: u8 = 3,
+    ZSTD: u8 = 4,
+    LZ4: u8 = 5,  // SIMD-accelerated
+}
+
+const COMP_ALGO: CompressionAlgorithm = CompressionAlgorithm {};
+
+// Compression configuration
+struct CompressionConfig {
+    default_algorithm: u8,
+    level: i32,
+    min_size: usize,
+    max_size: usize,
+    simd_acceleration: u8,
+    enabled_algorithms: u32,  // bitmask
+    compressible_types: [u8; 1024],
+    types_len: usize,
+}
+
+impl CompressionConfig {
+    pub fn default() -> Self {
+        let mut config = CompressionConfig {
+            default_algorithm: COMP_ALGO.BROTLI,
+            level: 6,
+            min_size: 1024,
+            max_size: 10 * 1024 * 1024,
+            simd_acceleration: 1,
+            enabled_algorithms: 0,
+            compressible_types: [0; 1024],
+            types_len: 0,
+        };
+        
+        // Enable algorithms
+        config.enabled_algorithms |= 1 << COMP_ALGO.BROTLI;
+        config.enabled_algorithms |= 1 << COMP_ALGO.ZSTD;
+        config.enabled_algorithms |= 1 << COMP_ALGO.GZIP;
+        config.enabled_algorithms |= 1 << COMP_ALGO.DEFLATE;
+        config.enabled_algorithms |= 1 << COMP_ALGO.LZ4;
+        
+        // Default compressible types
+        let types = b"text/,application/json,application/xml,application/javascript,application/wasm,image/svg+xml";
+        config.types_len = types.len().min(1024);
+        config.compressible_types[..config.types_len].copy_from_slice(&types[..config.types_len]);
+        
+        config
+    }
+    
+    pub fn serialize(&self) -> [u8; 1280] {
+        let mut buf = [0u8; 1280];
+        let mut pos = 0;
+        
+        buf[pos] = self.default_algorithm; pos += 1;
+        
+        buf[pos] = (self.level >> 24) as u8; pos += 1;
+        buf[pos] = (self.level >> 16) as u8; pos += 1;
+        buf[pos] = (self.level >> 8) as u8; pos += 1;
+        buf[pos] = self.level as u8; pos += 1;
+        
+        buf[pos] = (self.min_size >> 24) as u8; pos += 1;
+        buf[pos] = (self.min_size >> 16) as u8; pos += 1;
+        buf[pos] = (self.min_size >> 8) as u8; pos += 1;
+        buf[pos] = self.min_size as u8; pos += 1;
+        
+        buf[pos] = (self.max_size >> 56) as u8; pos += 1;
+        buf[pos] = (self.max_size >> 48) as u8; pos += 1;
+        buf[pos] = (self.max_size >> 40) as u8; pos += 1;
+        buf[pos] = (self.max_size >> 32) as u8; pos += 1;
+        buf[pos] = (self.max_size >> 24) as u8; pos += 1;
+        buf[pos] = (self.max_size >> 16) as u8; pos += 1;
+        buf[pos] = (self.max_size >> 8) as u8; pos += 1;
+        buf[pos] = self.max_size as u8; pos += 1;
+        
+        buf[pos] = self.simd_acceleration; pos += 1;
+        
+        buf[pos] = (self.enabled_algorithms >> 24) as u8; pos += 1;
+        buf[pos] = (self.enabled_algorithms >> 16) as u8; pos += 1;
+        buf[pos] = (self.enabled_algorithms >> 8) as u8; pos += 1;
+        buf[pos] = self.enabled_algorithms as u8; pos += 1;
+        
+        buf[pos] = (self.types_len >> 8) as u8; pos += 1;
+        buf[pos] = self.types_len as u8; pos += 1;
+        buf[pos..pos+self.types_len].copy_from_slice(&self.compressible_types[..self.types_len]);
+        pos += self.types_len;
+        
+        buf
+    }
+}
+
+// Compression statistics
+struct CompressionStats {
+    bytes_in: u64,
+    bytes_out: u64,
+    ratio: f32,
+    algorithm: u8,
+    duration_ms: f64,
+}
+
+impl CompressionStats {
+    pub fn new(algo: u8) -> Self {
+        CompressionStats { bytes_in: 0, bytes_out: 0, ratio: 1.0, algorithm: algo, duration_ms: 0.0 }
+    }
+}
+
+// ============================================================================
+// High-level Compression API
+// ============================================================================
+
+struct Compressor {
+    comp: u64,
+    algo: u8,
+    level: i32,
+}
+
+impl Compressor {
+    pub fn new(algo: u8, level: i32) -> Result<Self, CompError> {
+        if algo == COMP_ALGO.IDENTITY {
+            return Err(CompError::InvalidAlgorithm);
+        }
+        
+        let comp = naso_compressor_create(algo, level);
+        if comp == 0 {
+            return Err(CompError::CreationFailed);
+        }
+        
+        Ok(Compressor { comp, algo, level })
+    }
+    
+    pub fn write(&mut self, data: &[u8]) -> Result<usize, CompError> {
+        let result = naso_compressor_write(self.comp, data as *u8, data.len());
+        if result == 0 {
+            return Err(CompError::WriteFailed);
+        }
+        Ok(result as usize)
+    }
+    
+    pub fn finish(&mut self, out: &mut [u8]) -> Result<usize, CompError> {
+        let result = naso_compressor_finish(self.comp, out as *mut u8, out.len());
+        if result == 0 {
+            return Err(CompError::FinishFailed);
+        }
+        Ok(result as usize)
+    }
+}
+
+impl Drop for Compressor {
+    fn drop(&mut self) {
+        if self.comp != 0 {
+            naso_compressor_free(self.comp);
+        }
+    }
+}
+
+struct Decompressor {
+    decomp: u64,
+    algo: u8,
+}
+
+impl Decompressor {
+    pub fn new(algo: u8) -> Result<Self, CompError> {
+        if algo == COMP_ALGO.IDENTITY {
+            return Err(CompError::InvalidAlgorithm);
+        }
+        
+        let decomp = naso_decompressor_create(algo);
+        if decomp == 0 {
+            return Err(CompError::CreationFailed);
+        }
+        
+        Ok(Decompressor { decomp, algo })
+    }
+    
+    pub fn read(&mut self, input: &[u8], output: &mut [u8]) -> Result<usize, CompError> {
+        let result = naso_decompressor_read(self.decomp, input as *u8, input.len(), output as *mut u8, output.len());
+        if result == 0 && input.len() > 0 {
+            return Err(CompError::ReadFailed);
+        }
+        Ok(result as usize)
+    }
+}
+
+impl Drop for Decompressor {
+    fn drop(&mut self) {
+        if self.decomp != 0 {
+            naso_decompressor_free(self.decomp);
+        }
+    }
+}
+
+// One-shot compression
+fn compress(algo: u8, level: i32, input: &[u8], output: &mut [u8]) -> Result<usize, CompError> {
+    if algo == COMP_ALGO.IDENTITY {
+        if output.len() < input.len() {
+            return Err(CompError::OutputTooSmall);
+        }
+        output[..input.len()].copy_from_slice(input);
+        return Ok(input.len());
+    }
+    
+    let result = naso_compress(algo, level, input as *u8, input.len(), output as *mut u8, output.len());
+    if result == 0 {
+        return Err(CompError::CompressionFailed);
+    }
+    Ok(result as usize)
+}
+
+// One-shot decompression
+fn decompress(algo: u8, input: &[u8], output: &mut [u8]) -> Result<usize, CompError> {
+    if algo == COMP_ALGO.IDENTITY {
+        if output.len() < input.len() {
+            return Err(CompError::OutputTooSmall);
+        }
+        output[..input.len()].copy_from_slice(input);
+        return Ok(input.len());
+    }
+    
+    let result = naso_decompress(algo, input as *u8, input.len(), output as *mut u8, output.len());
+    if result == 0 {
+        return Err(CompError::DecompressionFailed);
+    }
+    Ok(result as usize)
+}
+
+// SIMD-accelerated LZ4 (Phase 36 integration)
+fn lz4_compress_simd(input: &[u8], output: &mut [u8]) -> Result<usize, CompError> {
+    let result = naso_simd_lz4_compress(input as *u8, input.len(), output as *mut u8, output.len());
+    if result == 0 {
+        return Err(CompError::CompressionFailed);
+    }
+    Ok(result as usize)
+}
+
+fn lz4_decompress_simd(input: &[u8], output: &mut [u8]) -> Result<usize, CompError> {
+    let result = naso_simd_lz4_decompress(input as *u8, input.len(), output as *mut u8, output.len());
+    if result == 0 {
+        return Err(CompError::DecompressionFailed);
+    }
+    Ok(result as usize)
+}
+
+// Compression ratio estimation
+fn estimate_ratio(input: &[u8], algo: u8) -> f32 {
+    naso_compression_estimate_ratio(input as *u8, input.len(), algo)
+}
+
+// ============================================================================
+// Compression Middleware
+// ============================================================================
+
+struct CompressionMiddleware {
+    mw: u64,
+    config: CompressionConfig,
+}
+
+impl CompressionMiddleware {
+    pub fn new(config: CompressionConfig) -> Result<Self, CompError> {
+        let config_bytes = config.serialize();
+        let mw = naso_compression_middleware_create(config_bytes as *u8, config_bytes.len());
+        if mw == 0 {
+            return Err(CompError::MiddlewareCreationFailed);
+        }
+        Ok(CompressionMiddleware { mw, config })
+    }
+    
+    pub fn process_request(&mut self, content_encoding: &str, body: &mut [u8]) -> Result<usize, CompError> {
+        let result = naso_compression_middleware_process_request(
+            self.mw,
+            content_encoding as *u8, content_encoding.len(),
+            body as *mut u8, body.len(), body.len()  // in-place
+        );
+        if result == 0 && content_encoding.len() > 0 {
+            return Err(CompError::RequestProcessingFailed);
+        }
+        Ok(result as usize)
+    }
+    
+    pub fn process_response(&mut self, accept_encoding: &str, content_type: &str, body: &mut [u8]) -> Result<(usize, u8), CompError> {
+        let mut out_algo: u8 = 0;
+        let result = naso_compression_middleware_process_response(
+            self.mw,
+            accept_encoding as *u8, accept_encoding.len(),
+            content_type as *u8, content_type.len(),
+            body as *mut u8, body.len(), body.len(),  // in-place
+            &mut out_algo as *mut u8
+        );
+        if result == 0 {
+            // No compression applied or error
+            return Ok((body.len(), COMP_ALGO.IDENTITY));
+        }
+        Ok((result as usize, out_algo))
+    }
+}
+
+impl Drop for CompressionMiddleware {
+    fn drop(&mut self) {
+        if self.mw != 0 {
+            naso_compression_middleware_free(self.mw);
+        }
+    }
+}
+
+// ============================================================================
+// Content Encoding Negotiation
+// ============================================================================
+
+fn negotiate_compression(accept_encoding: &str, config: &CompressionConfig) -> u8 {
+    let mut best_algo = COMP_ALGO.IDENTITY;
+    let mut best_quality = 0.0;
+    
+    for encoding in accept_encoding.split(',') {
+        let parts: Vec<&str> = encoding.trim().split(';').collect();
+        let encoding_name = parts[0];
+        let quality = parts.get(1)
+            .and_then(|q| q.trim().strip_prefix("q="))
+            .and_then(|q| q.parse::<f32>().ok())
+            .unwrap_or(1.0);
+        
+        let algo = match encoding_name.trim().to_lowercase().as_str() {
+            "gzip" | "x-gzip" => COMP_ALGO.GZIP,
+            "deflate" => COMP_ALGO.DEFLATE,
+            "br" => COMP_ALGO.BROTLI,
+            "zstd" => COMP_ALGO.ZSTD,
+            "lz4" => COMP_ALGO.LZ4,
+            "identity" => COMP_ALGO.IDENTITY,
+            _ => COMP_ALGO.IDENTITY,
+        };
+        
+        if (config.enabled_algorithms & (1 << algo)) != 0 {
+            let algo_quality = quality * get_algorithm_quality(algo);
+            if algo_quality > best_quality {
+                best_quality = algo_quality;
+                best_algo = algo;
+            }
+        }
+    }
+    
+    best_algo
+}
+
+fn get_algorithm_quality(algo: u8) -> f32 {
+    match algo {
+        COMP_ALGO.IDENTITY => 0.01,
+        COMP_ALGO.GZIP => 0.8,
+        COMP_ALGO.DEFLATE => 0.7,
+        COMP_ALGO.BROTLI => 1.0,
+        COMP_ALGO.ZSTD => 0.9,
+        COMP_ALGO.LZ4 => 0.6,  // Fast but lower ratio
+        _ => 0.0,
+    }
+}
+
+fn is_compressible(content_type: &str, config: &CompressionConfig) -> bool {
+    let ct = content_type.to_lowercase();
+    // Check against configured compressible types
+    let types_str = unsafe { std::str::from_utf8_unchecked(&config.compressible_types[..config.types_len]) };
+    for t in types_str.split(',') {
+        if ct.starts_with(t.trim()) {
+            return true;
+        }
+    }
+    false
+}
+
+// ============================================================================
+// Error Types
+// ============================================================================
+
+enum CompError {
+    InvalidAlgorithm,
+    CreationFailed,
+    WriteFailed,
+    FinishFailed,
+    ReadFailed,
+    CompressionFailed,
+    DecompressionFailed,
+    OutputTooSmall,
+    MiddlewareCreationFailed,
+    RequestProcessingFailed,
+}

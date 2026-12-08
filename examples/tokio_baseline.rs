@@ -5,8 +5,8 @@ const RESPONSE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nHello Wor
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
-    let listener = TcpListener::bind("127.0.0.1:8098").await?;
-    println!("Tokio server listening on 127.0.0.1:8098");
+    let listener = TcpListener::bind("127.0.0.1:8094").await?;
+    println!("Tokio server listening on 127.0.0.1:8094");
     
     loop {
         let (mut socket, _) = listener.accept().await?;

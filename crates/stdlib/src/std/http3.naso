@@ -1,0 +1,597 @@
+// ============================================================================
+// Naso HTTP/3 (QUIC) + 0-RTT - Phase 37.3
+// ============================================================================
+// 0-RTT resumption, no head-of-line blocking, connection migration
+// ============================================================================
+
+extern "C" {
+    // Connection management
+    fn naso_http3_connect(
+        addr: *const u8, addr_len: usize,
+        config_ptr: *const u8, config_len: usize
+    ) -> u64;
+    fn naso_http3_connect_with_ticket(
+        addr: *const u8, addr_len: usize,
+        ticket_ptr: *const u8, ticket_len: usize
+    ) -> u64;
+    fn naso_http3_close(conn: u64, error_code: u64, reason: *const u8, reason_len: usize) -> u64;
+    fn naso_http3_is_alive(conn: u64) -> u8;
+    
+    // 0-RTT
+    fn naso_http3_is_0rtt_accepted(conn: u64) -> u8;
+    fn naso_http3_is_0rtt_rejected(conn: u64) -> u8;
+    fn naso_http3_get_session_ticket(conn: u64, ticket_ptr: *mut u8, ticket_max_len: usize) -> u64;
+    fn naso_http3_enable_0rtt(conn: u64, enabled: u8) -> u64;
+    
+    // Stream management
+    fn naso_http3_open_bidi_stream(conn: u64) -> u64;
+    fn naso_http3_open_uni_stream(conn: u64) -> u64;
+    fn naso_http3_close_stream(conn: u64, stream_id: u64, error_code: u64) -> u64;
+    fn naso_http3_reset_stream(conn: u64, stream_id: u64, error_code: u64) -> u64;
+    fn naso_http3_stop_stream(conn: u64, stream_id: u64, error_code: u64) -> u64;
+    
+    // Stream I/O
+    fn naso_http3_send_data(
+        conn: u64, stream_id: u64,
+        data_ptr: *const u8, data_len: usize,
+        fin: u8
+    ) -> u64;
+    fn naso_http3_recv_data(
+        conn: u64, stream_id: u64,
+        data_ptr: *mut u8, data_max_len: usize
+    ) -> u64;
+    
+    // Request/Response (simplified)
+    fn naso_http3_send_request(
+        conn: u64, stream_id: u64,
+        headers_ptr: *const u8, headers_len: usize,
+        body_ptr: *const u8, body_len: usize
+    ) -> u64;
+    fn naso_http3_recv_response(
+        conn: u64, stream_id: u64,
+        headers_ptr: *mut u8, headers_max_len: usize,
+        body_ptr: *mut u8, body_max_len: usize
+    ) -> u64;
+    
+    // Settings
+    fn naso_http3_send_settings(conn: u64, settings_ptr: *const u8, settings_len: usize) -> u64;
+    fn naso_http3_get_settings(conn: u64, settings_ptr: *mut u8) -> u64;
+    
+    // Flow control
+    fn naso_http3_get_stream_window(conn: u64, stream_id: u64) -> u64;
+    fn naso_http3_get_conn_window(conn: u64) -> u64;
+    fn naso_http3_update_stream_window(conn: u64, stream_id: u64, increment: u64) -> u64;
+    fn naso_http3_update_conn_window(conn: u64, increment: u64) -> u64;
+    
+    // Priority
+    fn naso_http3_set_priority(conn: u64, element_id: u64, urgency: u8, incremental: u8) -> u64;
+    
+    // Datagrams (unreliable)
+    fn naso_http3_send_datagram(conn: u64, data_ptr: *const u8, data_len: usize) -> u64;
+    fn naso_http3_recv_datagram(conn: u64, data_ptr: *mut u8, data_max_len: usize) -> u64;
+    
+    // Connection migration
+    fn naso_http3_migrate(conn: u64, new_addr: *const u8, addr_len: usize) -> u64;
+    fn naso_http3_get_local_addr(conn: u64, addr_ptr: *mut u8) -> u64;
+    fn naso_http3_get_remote_addr(conn: u64, addr_ptr: *mut u8) -> u64;
+    
+    // GoAway
+    fn naso_http3_goaway(conn: u64, stream_id: u64, error_code: u64) -> u64;
+    
+    // Stats
+    fn naso_http3_get_stats(conn: u64, stats_ptr: *mut u8) -> u64;
+    fn naso_http3_get_rtt(conn: u64) -> u64;
+    fn naso_http3_get_cwnd(conn: u64) -> u64;
+}
+
+// QUIC configuration
+struct QuicConfig {
+    server_name: [u8; 256],
+    server_name_len: usize,
+    alpn_protocols: [u8; 256],
+    alpn_len: usize,
+    idle_timeout_ms: u64,
+    max_concurrent_streams: u64,
+    initial_window_size: u64,
+    max_datagram_frame_size: u64,
+    enable_0rtt: u8,
+    enable_datagrams: u8,
+    congestion_controller: u8,  // 0=Cubic, 1=BBR, 2=NewReno
+    keep_alive_interval_ms: u64,
+}
+
+impl QuicConfig {
+    pub fn default() -> Self {
+        QuicConfig {
+            server_name: [0; 256],
+            server_name_len: 0,
+            alpn_protocols: [0; 256],
+            alpn_len: 0,
+            idle_timeout_ms: 30000,
+            max_concurrent_streams: 100,
+            initial_window_size: 1048576,  // 1 MB
+            max_datagram_frame_size: 65535,
+            enable_0rtt: 1,
+            enable_datagrams: 0,
+            congestion_controller: 0,  // Cubic
+            keep_alive_interval_ms: 10000,
+        }
+    }
+    
+    pub fn set_server_name(&mut self, name: &str) {
+        let bytes = name.as_bytes();
+        self.server_name_len = bytes.len().min(256);
+        self.server_name[..self.server_name_len].copy_from_slice(&bytes[..self.server_name_len]);
+    }
+    
+    pub fn serialize(&self) -> [u8; 512] {
+        let mut buf = [0u8; 512];
+        let mut pos = 0;
+        
+        buf[pos] = self.server_name_len as u8; pos += 1;
+        buf[pos..pos+self.server_name_len].copy_from_slice(&self.server_name[..self.server_name_len]);
+        pos += self.server_name_len;
+        
+        buf[pos] = self.alpn_len as u8; pos += 1;
+        buf[pos..pos+self.alpn_len].copy_from_slice(&self.alpn_protocols[..self.alpn_len]);
+        pos += self.alpn_len;
+        
+        // Write u64 values
+        macro_rules! put_u64 {
+            ($val:expr) => {
+                buf[pos] = ($val >> 56) as u8; pos += 1;
+                buf[pos] = ($val >> 48) as u8; pos += 1;
+                buf[pos] = ($val >> 40) as u8; pos += 1;
+                buf[pos] = ($val >> 32) as u8; pos += 1;
+                buf[pos] = ($val >> 24) as u8; pos += 1;
+                buf[pos] = ($val >> 16) as u8; pos += 1;
+                buf[pos] = ($val >> 8) as u8; pos += 1;
+                buf[pos] = $val as u8; pos += 1;
+            };
+        }
+        
+        put_u64!(self.idle_timeout_ms);
+        put_u64!(self.max_concurrent_streams);
+        put_u64!(self.initial_window_size);
+        put_u64!(self.max_datagram_frame_size);
+        
+        buf[pos] = self.enable_0rtt; pos += 1;
+        buf[pos] = self.enable_datagrams; pos += 1;
+        buf[pos] = self.congestion_controller; pos += 1;
+        
+        put_u64!(self.keep_alive_interval_ms);
+        
+        buf
+    }
+}
+
+// HTTP/3 stream types
+struct H3StreamType {
+    REQUEST: u8 = 0,      // Client-initiated bidirectional
+    PUSH: u8 = 1,         // Server-initiated bidirectional
+    CONTROL: u8 = 2,      // Control stream
+    QPACK_ENCODER: u8 = 3,
+    QPACK_DECODER: u8 = 4,
+}
+
+const H3_STREAM: H3StreamType = H3StreamType {};
+
+// HTTP/3 frame types
+struct H3FrameType {
+    DATA: u64 = 0x0,
+    HEADERS: u64 = 0x1,
+    CANCEL_PUSH: u64 = 0x3,
+    SETTINGS: u64 = 0x4,
+    PUSH_PROMISE: u64 = 0x5,
+    GOAWAY: u64 = 0x7,
+    MAX_PUSH_ID: u64 = 0xD,
+    PRIORITY_UPDATE: u64 = 0xF02,
+    DATAGRAM: u64 = 0x30,
+}
+
+const H3_FRAME: H3FrameType = H3FrameType {};
+
+// HTTP/3 settings
+struct H3Settings {
+    qpack_max_table_capacity: u64,
+    max_field_section_size: u64,
+    qpack_blocked_streams: u64,
+    enable_push: u8,
+    max_datagram_frame_size: u64,
+}
+
+impl H3Settings {
+    pub fn default() -> Self {
+        H3Settings {
+            qpack_max_table_capacity: 4096,
+            max_field_section_size: 16384,
+            qpack_blocked_streams: 100,
+            enable_push: 1,
+            max_datagram_frame_size: 65535,
+        }
+    }
+    
+    pub fn serialize(&self) -> [u8; 256] {
+        let mut buf = [0u8; 256];
+        let mut pos = 0;
+        
+        macro_rules! put_varint {
+            ($val:expr) => {{
+                let val = $val;
+                if val < 64 {
+                    buf[pos] = val as u8; pos += 1;
+                } else if val < 16384 {
+                    buf[pos] = (0x40 | (val >> 8)) as u8; pos += 1;
+                    buf[pos] = (val & 0xFF) as u8; pos += 1;
+                } else if val < 1073741824 {
+                    buf[pos] = (0x80 | (val >> 24)) as u8; pos += 1;
+                    buf[pos] = ((val >> 16) & 0xFF) as u8; pos += 1;
+                    buf[pos] = ((val >> 8) & 0xFF) as u8; pos += 1;
+                    buf[pos] = (val & 0xFF) as u8; pos += 1;
+                } else {
+                    buf[pos] = (0xC0 | (val >> 56)) as u8; pos += 1;
+                    buf[pos] = ((val >> 48) & 0xFF) as u8; pos += 1;
+                    buf[pos] = ((val >> 40) & 0xFF) as u8; pos += 1;
+                    buf[pos] = ((val >> 32) & 0xFF) as u8; pos += 1;
+                    buf[pos] = ((val >> 24) & 0xFF) as u8; pos += 1;
+                    buf[pos] = ((val >> 16) & 0xFF) as u8; pos += 1;
+                    buf[pos] = ((val >> 8) & 0xFF) as u8; pos += 1;
+                    buf[pos] = (val & 0xFF) as u8; pos += 1;
+                }
+            }};
+        }
+        
+        macro_rules! put_setting {
+            ($id:expr, $val:expr) => {
+                put_varint!($id);
+                put_varint!($val);
+            };
+        }
+        
+        put_setting!(0x1, self.qpack_max_table_capacity);
+        put_setting!(0x2, self.max_field_section_size);
+        put_setting!(0x3, self.qpack_blocked_streams);
+        put_setting!(0x4, self.enable_push as u64);
+        put_setting!(0x5, self.max_datagram_frame_size);
+        
+        buf
+    }
+}
+
+// HTTP/3 stream state
+struct H3StreamState {
+    IDLE: u8 = 0,
+    OPEN: u8 = 1,
+    HALF_CLOSED_LOCAL: u8 = 2,
+    HALF_CLOSED_REMOTE: u8 = 3,
+    CLOSED: u8 = 4,
+    ERROR: u8 = 5,
+}
+
+const H3_STATE: H3StreamState = H3StreamState {};
+
+// ============================================================================
+// High-level HTTP/3 Client with 0-RTT
+// ============================================================================
+
+struct Http3Client {
+    conn: u64,
+    config: QuicConfig,
+    session_ticket: [u8; 4096],
+    ticket_len: usize,
+    zero_rtt_accepted: u8,
+    zero_rtt_rejected: u8,
+    streams: [H3Stream; 200],
+    stream_count: u32,
+    next_bidi_stream_id: u64,
+    next_uni_stream_id: u64,
+}
+
+struct H3Stream {
+    id: u64,
+    stream_type: u8,
+    state: u8,
+    request_headers: [u8; 4096],
+    request_headers_len: usize,
+    response_headers: [u8; 4096],
+    response_headers_len: usize,
+    request_body: [u8; 16384],
+    request_body_len: usize,
+    response_body: [u8; 16384],
+    response_body_len: usize,
+}
+
+impl Http3Client {
+    pub fn connect(host: &str, port: u16) -> Result<Self, HttpError> {
+        let addr = format!("{}:{}", host, port);
+        let config = QuicConfig::default();
+        config.set_server_name(host);
+        
+        let config_bytes = config.serialize();
+        
+        let conn = naso_http3_connect(addr as *u8, addr.len(), config_bytes as *u8, config_bytes.len());
+        if conn == 0 {
+            return Err(HttpError::ConnectionFailed);
+        }
+        
+        // Wait for connection to be established and settings exchanged
+        // In real impl, would wait for H3 SETTINGS frame
+        
+        Http3Client::from_conn(conn, config)
+    }
+    
+    pub fn connect_0rtt(host: &str, port: u16, ticket: &[u8]) -> Result<Self, HttpError> {
+        let addr = format!("{}:{}", host, port);
+        
+        let conn = naso_http3_connect_with_ticket(addr as *u8, addr.len(), ticket as *u8, ticket.len());
+        if conn == 0 {
+            return Err(HttpError::ConnectionFailed);
+        }
+        
+        let config = QuicConfig::default();
+        config.set_server_name(host);
+        
+        let mut client = Http3Client::from_conn(conn, config)?;
+        client.zero_rtt_accepted = naso_http3_is_0rtt_accepted(conn);
+        client.zero_rtt_rejected = naso_http3_is_0rtt_rejected(conn);
+        
+        Ok(client)
+    }
+    
+    fn from_conn(conn: u64, config: QuicConfig) -> Result<Self, HttpError> {
+        Ok(Http3Client {
+            conn,
+            config,
+            session_ticket: [0; 4096],
+            ticket_len: 0,
+            zero_rtt_accepted: 0,
+            zero_rtt_rejected: 0,
+            streams: [H3Stream { id: 0, stream_type: 0, state: 0, request_headers: [0; 4096], request_headers_len: 0, response_headers: [0; 4096], response_headers_len: 0, request_body: [0; 16384], request_body_len: 0, response_body: [0; 16384], response_body_len: 0 }; 200],
+            stream_count: 0,
+            next_bidi_stream_id: 0,
+            next_uni_stream_id: 2,
+        })
+    }
+    
+    pub fn request(&mut self, req: H3Request) -> Result<H3Response, HttpError> {
+        // Open bidirectional stream for request
+        let stream_id = naso_http3_open_bidi_stream(self.conn);
+        if stream_id == 0 {
+            return Err(HttpError::StreamCreationFailed);
+        }
+        
+        // Store stream
+        let idx = self.stream_count as usize;
+        self.streams[idx] = H3Stream {
+            id: stream_id,
+            stream_type: H3_STREAM.REQUEST,
+            state: H3_STATE.OPEN,
+            request_headers: [0; 4096],
+            request_headers_len: 0,
+            response_headers: [0; 4096],
+            response_headers_len: 0,
+            request_body: [0; 16384],
+            request_body_len: 0,
+            response_body: [0; 16384],
+            response_body_len: 0,
+        };
+        self.stream_count += 1;
+        self.next_bidi_stream_id += 4;
+        
+        // Send request (headers + body)
+        let headers_bytes = req.headers.serialize();
+        let result = naso_http3_send_request(
+            self.conn, stream_id,
+            headers_bytes as *u8, headers_bytes.len(),
+            req.body as *u8, req.body_len
+        );
+        if result == 0 {
+            return Err(HttpError::RequestFailed);
+        }
+        
+        // Receive response
+        let mut resp_headers_buf = [0u8; 4096];
+        let mut resp_body_buf = [0u8; 16384];
+        
+        let result = naso_http3_recv_response(
+            self.conn, stream_id,
+            resp_headers_buf as *mut u8, resp_headers_buf.len(),
+            resp_body_buf as *mut u8, resp_body_buf.len()
+        );
+        if result == 0 {
+            return Err(HttpError::ResponseFailed);
+        }
+        
+        // Update stream state
+        self.streams[idx].state = H3_STATE.HALF_CLOSED_REMOTE;
+        
+        Ok(H3Response {
+            stream_id,
+            status: 200,
+            headers: HttpHeaders::new(),
+            body: resp_body_buf,
+            body_len: 0,  // Would parse from result
+        })
+    }
+    
+    pub fn is_0rtt_accepted(&self) -> bool {
+        self.zero_rtt_accepted != 0
+    }
+    
+    pub fn is_0rtt_rejected(&self) -> bool {
+        self.zero_rtt_rejected != 0
+    }
+    
+    pub fn get_session_ticket(&mut self) -> &[u8] {
+        if self.ticket_len == 0 {
+            self.ticket_len = naso_http3_get_session_ticket(
+                self.conn, self.session_ticket as *mut u8, self.session_ticket.len()
+            ) as usize;
+        }
+        &self.session_ticket[..self.ticket_len]
+    }
+    
+    pub fn send_data(&mut self, stream_id: u64, data: &[u8], fin: u8) -> Result<(), HttpError> {
+        // Check flow control
+        let window = naso_http3_get_stream_window(self.conn, stream_id);
+        if window < data.len() as u64 {
+            return Err(HttpError::FlowControlError);
+        }
+        
+        let result = naso_http3_send_data(self.conn, stream_id, data as *u8, data.len(), fin);
+        if result == 0 {
+            return Err(HttpError::DataFailed);
+        }
+        Ok(())
+    }
+    
+    pub fn recv_data(&mut self, stream_id: u64, buf: &mut [u8]) -> Result<usize, HttpError> {
+        let len = naso_http3_recv_data(self.conn, stream_id, buf as *mut u8, buf.len());
+        if len == 0 && buf.len() > 0 {
+            return Err(HttpError::StreamClosed);
+        }
+        Ok(len as usize)
+    }
+    
+    pub fn close_stream(&mut self, stream_id: u64) -> Result<(), HttpError> {
+        let result = naso_http3_close_stream(self.conn, stream_id, 0);
+        if result == 0 {
+            return Err(HttpError::StreamCloseFailed);
+        }
+        Ok(())
+    }
+    
+    pub fn goaway(&mut self) -> Result<(), HttpError> {
+        let result = naso_http3_goaway(self.conn, 0, 0);
+        if result == 0 {
+            return Err(HttpError::GoAwayFailed);
+        }
+        Ok(())
+    }
+    
+    pub fn migrate(&mut self, new_addr: &str) -> Result<(), HttpError> {
+        let result = naso_http3_migrate(self.conn, new_addr as *u8, new_addr.len());
+        if result == 0 {
+            return Err(HttpError::MigrationFailed);
+        }
+        Ok(())
+    }
+    
+    pub fn get_rtt(&self) -> u64 {
+        naso_http3_get_rtt(self.conn)
+    }
+    
+    pub fn get_cwnd(&self) -> u64 {
+        naso_http3_get_cwnd(self.conn)
+    }
+    
+    pub fn is_alive(&self) -> bool {
+        naso_http3_is_alive(self.conn) != 0
+    }
+    
+    pub fn close(&mut self) {
+        naso_http3_close(self.conn, 0, 0 as *u8, 0);
+        self.conn = 0;
+    }
+}
+
+impl Drop for Http3Client {
+    fn drop(&mut self) {
+        if self.conn != 0 {
+            self.goaway().ok();
+            self.close();
+        }
+    }
+}
+
+// ============================================================================
+// HTTP/3 Request/Response Types
+// ============================================================================
+
+struct H3Request {
+    method: u8,
+    path: [u8; 256],
+    path_len: usize,
+    headers: HttpHeaders,
+    body: [u8; 16384],
+    body_len: usize,
+    priority: u8,
+}
+
+impl H3Request {
+    pub fn get(path: &str) -> Self {
+        let mut req = H3Request {
+            method: 0,  // GET
+            path: [0; 256],
+            path_len: 0,
+            headers: HttpHeaders::new(),
+            body: [0; 16384],
+            body_len: 0,
+            priority: 0,
+        };
+        let path_bytes = path.as_bytes();
+        req.path_len = path_bytes.len().min(256);
+        req.path[..req.path_len].copy_from_slice(&path_bytes[..req.path_len]);
+        req.header(":method", "GET");
+        req.header(":path", path);
+        req.header(":scheme", "https");
+        req.header(":authority", "localhost");
+        req
+    }
+    
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        if self.headers.count < 64 {
+            let mut h = HttpHeader {
+                name: [0; 128],
+                name_len: 0,
+                value: [0; 512],
+                value_len: 0,
+            };
+            let name_bytes = name.as_bytes();
+            let value_bytes = value.as_bytes();
+            h.name_len = name_bytes.len().min(128);
+            h.value_len = value_bytes.len().min(512);
+            h.name[..h.name_len].copy_from_slice(&name_bytes[..h.name_len]);
+            h.value[..h.value_len].copy_from_slice(&value_bytes[..h.value_len]);
+            self.headers.headers[self.headers.count] = h;
+            self.headers.count += 1;
+        }
+        self
+    }
+    
+    pub fn body(mut self, body: &[u8]) -> Self {
+        let len = body.len().min(16384);
+        self.body[..len].copy_from_slice(&body[..len]);
+        self.body_len = len;
+        self
+    }
+}
+
+struct H3Response {
+    stream_id: u64,
+    status: u16,
+    headers: HttpHeaders,
+    body: [u8; 16384],
+    body_len: usize,
+}
+
+impl H3Response {
+    pub fn status(&self) -> u16 { self.status }
+    pub fn body(&self) -> &[u8] { &self.body[..self.body_len] }
+}
+
+// Reuse HttpHeaders, HttpHeader from http_keepalive.naso
+// (In real impl, these would be in a shared module)
+
+enum HttpError {
+    ConnectionFailed,
+    StreamCreationFailed,
+    RequestFailed,
+    ResponseFailed,
+    FlowControlError,
+    StreamClosed,
+    DataFailed,
+    StreamCloseFailed,
+    GoAwayFailed,
+    MigrationFailed,
+}

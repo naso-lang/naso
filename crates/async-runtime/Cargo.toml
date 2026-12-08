@@ -2,11 +2,29 @@
 name = "async-runtime"
 version = "0.1.0"
 edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/naso-lang/naso"
 
 [lib]
-crate-type = ["cdylib", "rlib", "staticlib"]
+crate-type = ["rlib"]
 
 [dependencies]
-crossbeam = "0.8"
+crossbeam = { version = "0.8", features = ["alloc"] }
 parking_lot = "0.12"
 futures = "0.3"
+mio = { version = "0.8", features = ["os-poll", "net"], optional = true }
+socket2 = { version = "0.5", features = ["all"] }
+io-uring = { version = "0.6", features = ["io_safety"], optional = true }
+once_cell = "1.19"
+thiserror = "2.0"
+anyhow = "1.0"
+tracing = { version = "0.1", optional = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = true }
+libc = "0.2"
+num_cpus = "1.16"
+
+[features]
+default = ["use-mio"]
+io-uring = ["dep:io-uring"]
+use-mio = ["dep:mio"]
+tracing = ["dep:tracing", "dep:tracing-subscriber"]

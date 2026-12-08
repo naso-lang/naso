@@ -188,6 +188,7 @@ pub struct ExternBlock {
     pub abi: String,
     pub functions: Vec<ExternFn>,
     pub span: Span,
+    pub attributes: Vec<Attribute>,
 }
 
 /// External function declaration within extern block
@@ -218,6 +219,7 @@ pub struct TraitDef {
     pub generics: Vec<GenericParam>,
     pub items: Vec<TraitItem>,
     pub span: Span,
+    pub attributes: Vec<Attribute>,
 }
 
 /// Items inside a trait definition
@@ -265,6 +267,7 @@ pub struct TraitImpl {
     pub for_type: Type,
     pub items: Vec<ImplItem>,
     pub span: Span,
+    pub attributes: Vec<Attribute>,
 }
 
 /// Items inside a trait implementation
@@ -399,6 +402,7 @@ pub struct Module {
     pub name: Ident,
     pub items: Vec<Item>,
     pub span: Span,
+    pub attributes: Vec<Attribute>,
 }
 
 /// Import declaration
@@ -407,6 +411,7 @@ pub struct Import {
     pub path: Vec<Ident>,
     pub items: ImportItems,
     pub span: Span,
+    pub attributes: Vec<Attribute>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -424,6 +429,7 @@ pub struct ConstDef {
     pub ty: Option<Type>,
     pub value: Expr,
     pub span: Span,
+    pub attributes: Vec<Attribute>,
 }
 
 /// Attribute (e.g., #[inline], #[test])

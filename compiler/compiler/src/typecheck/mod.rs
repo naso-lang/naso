@@ -1225,6 +1225,7 @@ pub fn check_program(program: &mut Program) -> CheckResult {
                         ret_ty: Some(ret_ty.clone()),
                         quantity: Quantity::Many,
                         is_reversible: false,
+                        is_async: false,
                         span: extern_fn.span,
                     };
                     checker.env.functions.insert(extern_fn.name.clone(), sig.clone());

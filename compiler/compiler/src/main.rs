@@ -1227,6 +1227,8 @@ fn run_build_command(args: &[String]) {
 /// target still reports the real reason.
 #[cfg(not(feature = "llvm"))]
 fn run_build_command(args: &[String]) {
+    eprintln!("DEBUG: run_build_command (NO llvm) called with args: {:?}", args);
+    std::io::Write::flush(&mut std::io::stderr()).unwrap();
     let wants_wgsl = args
         .windows(2)
         .any(|w| w[0] == "--target" && w[1] == "wgsl");
@@ -1240,3 +1242,4 @@ fn run_build_command(args: &[String]) {
     }
     run_wgsl_build_command(args);
 }
+// force rebuild

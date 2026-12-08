@@ -541,12 +541,6 @@ pub fn check_function(checker: &mut TypeChecker, func: &Function) -> Result<(), 
     let guard = checker.env.enter_scope();
 
     // Bind Nat generic parameters as values, so they are usable as terms.
-    //
-    // `fn quantize[N: nat](t: Tensor[f32, N])` needs `N` available as a *value*
-    // -- `forall i in 0..N` is a loop over a term, and `t[i]` indexes by one.
-    // Binding only the type left `N` undefined as an expression, which made
-    // the parser panic with "expected identifier, found 'let'" when a loop body
-    // used it. Type parameters stay types; only Nat params are values.
     for generic in &func.generics {
         if generic.kind == GenericKind::Nat {
             checker.env.bind_var(
@@ -560,7 +554,6 @@ pub fn check_function(checker: &mut TypeChecker, func: &Function) -> Result<(), 
 
     // Bind function parameters with their quantities and mutabilities
     for param in &func.params {
-        // Use the quantity from the type (e.g., `x: [1] i32`) as the authoritative quantity
         let param_qty = param.ty.quantity;
         checker.env.bind_var(
             param.name.clone(),
@@ -569,40 +562,16 @@ pub fn check_function(checker: &mut TypeChecker, func: &Function) -> Result<(), 
             param.mutability,
         );
 
-        // Validate parameter quantity/mutability
         validate_binding_quantity_mutability(&param.name, param_qty, param.mutability, param.span)?;
     }
 
-    // Check preconditions, once the parameters they talk about are in scope.
-    //
-    // Without this, a `requires` block is never typechecked, so a precondition could name an
-    // undefined variable and the only place that surfaced would be the prover -- reporting a
-    // missing symbol in generated SMT, far from the source that wrote it. A precondition that
-    // does not typecheck is a precondition nobody proved anything about.
+    // Check preconditions
     if !func.requires.is_empty() {
         let prev_proof = checker.in_proof;
         checker.in_proof = true;
-        // Entering an erased region, same as a `proof` block: a precondition observes the
-        // values it constrains without consuming them.
         checker.env.erased_depth += 1;
-        // Like a proof block, a precondition is ERASED: it observes values without
-        // consuming them, so a `[1]` linear parameter referenced in `requires` is not
-        // reported as used up here and again in the body.
         let uses = checker.env.snapshot_uses();
         for pred in &func.requires {
-            // `ExprKind::Forall` is the LOOP form and infers to `()`; `ExprKind::Quantified`
-            // is the PROPOSITION form and infers to `Bool`, with the body's tail checked
-            // against `bool`. A precondition is a proposition, so a quantified premise must
-            // go through the latter.
-            //
-            // Calling `check_expr` on the `Forall` form instead rejected every quantified
-            // precondition with "expected `()`, found `Bool`" once the statement-level
-            // expectation was applied -- the loop and the proposition genuinely have
-            // different types, and only one of them is a claim.
-            // The restore must run on the ERROR path too. A precondition that fails to
-            // typecheck has already recorded a use of whatever it referenced, and returning
-            // early with that use still in place makes the NEXT error report it as a
-            // double use -- pointing at the precondition rather than at the real problem.
             let outcome = match &pred.kind {
                 ExprKind::Forall(loop_) => check_precondition_quantifier(checker, loop_, pred.span),
                 _ => {

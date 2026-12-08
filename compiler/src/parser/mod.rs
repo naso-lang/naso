@@ -168,6 +168,7 @@ impl Sentinel for Item {
             ty: None,
             value: Expr::sentinel(span),
             span,
+            attributes: Vec::new(),
         })
     }
 }
@@ -377,6 +378,65 @@ impl<'a> Parser<'a> {
         self.error.is_some() || self.pos >= self.tokens.len()
     }
 
+    /// Parse a list of attributes (e.g., `#[allocator(arena)]`).
+    /// Returns a vector of parsed attributes.
+    pub fn parse_attributes(&mut self) -> Vec<Attribute> {
+        let mut attributes = Vec::new();
+        while self.at(TK::Hash) {
+            let start = self.pos;
+            self.bump(); // consume '#'
+            self.expect(TK::LBracket);
+            
+            // Parse attribute name
+            let name = if let Some(TK::Ident(s)) = self.peek().cloned() {
+                self.bump();
+                Ident::new(s, self.span_from(start))
+            } else if let Some(TK::TypeIdent(s)) = self.peek().cloned() {
+                self.bump();
+                Ident::new(s, self.span_from(start))
+            } else {
+                self.fail("expected attribute name".to_string(), self.error_span())
+            };
+            
+            // Parse attribute arguments (optional)
+            let mut args = Vec::new();
+            if self.eat(TK::LParen) {
+                while !self.at(TK::RParen) && !self.is_eof() {
+                    if matches!(self.peek(), Some(TK::Ident(_))) || matches!(self.peek(), Some(TK::TypeIdent(_))) {
+                        if let Some(TK::Ident(s)) = self.peek().cloned() {
+                            self.bump();
+                            args.push(AttributeArg::Ident(Ident::new(s, self.span_from(start))));
+                        } else if let Some(TK::TypeIdent(s)) = self.peek().cloned() {
+                            self.bump();
+                            args.push(AttributeArg::Ident(Ident::new(s, self.span_from(start))));
+                        }
+                    } else if let Some(TK::Int(v)) = self.peek().cloned() {
+                        self.bump();
+                        if v >= 0 {
+                            args.push(AttributeArg::Literal(Literal::UInt(v as u64)));
+                        } else {
+                            args.push(AttributeArg::Literal(Literal::Int(v)));
+                        }
+                    } else if let Some(TK::Str(s)) = self.peek().cloned() {
+                        self.bump();
+                        args.push(AttributeArg::Literal(Literal::String(s)));
+                    }
+                    if self.at(TK::Comma) {
+                        self.bump();
+                    } else if !self.at(TK::RParen) {
+                        break;
+                    }
+                }
+                self.expect(TK::RParen);
+            }
+            
+            self.expect(TK::RBracket);
+            let span = self.span_from(start);
+            attributes.push(Attribute { name, args, span });
+        }
+        attributes
+    }
+
     /// Whether the current token kind is `kind`, without consuming it.
     pub fn at(&self, kind: TK) -> bool {
         self.peek().map(|k| *k == kind).unwrap_or(false)
@@ -512,18 +572,20 @@ impl<'a> Parser<'a> {
 
     /// Parse a single top-level item.
     pub fn parse_item(&mut self) -> Item {
+        // Parse attributes before the item
+        let attributes = self.parse_attributes();
         match self.peek() {
-            Some(TK::Fn) => Item::Function(self.parse_fn()),
-            Some(TK::Async) if self.peek_n(1) == Some(&TK::Fn) => Item::Function(self.parse_fn()),
-            Some(TK::Struct) => Item::TypeDef(self.parse_struct()),
-            Some(TK::Enum) => Item::TypeDef(self.parse_enum()),
-            Some(TK::Type) => Item::TypeDef(self.parse_type_alias()),
-            Some(TK::Const) => Item::Const(self.parse_const()),
-            Some(TK::Import) => Item::Import(self.parse_import()),
-            Some(TK::Mod) => Item::Module(self.parse_module()),
-            Some(TK::Extern) => Item::Extern(self.parse_extern_block()),
-            Some(TK::Trait) => Item::Trait(self.parse_trait()),
-            Some(TK::Impl) => Item::Impl(self.parse_impl()),
+            Some(TK::Fn) => Item::Function(self.parse_fn(attributes)),
+            Some(TK::Async) if self.peek_n(1) == Some(&TK::Fn) => Item::Function(self.parse_fn(attributes)),
+            Some(TK::Struct) => Item::TypeDef(self.parse_struct(attributes)),
+            Some(TK::Enum) => Item::TypeDef(self.parse_enum(attributes)),
+            Some(TK::Type) => Item::TypeDef(self.parse_type_alias(attributes)),
+            Some(TK::Const) => Item::Const(self.parse_const(attributes)),
+            Some(TK::Import) => Item::Import(self.parse_import(attributes)),
+            Some(TK::Mod) => Item::Module(self.parse_module(attributes)),
+            Some(TK::Extern) => Item::Extern(self.parse_extern_block(attributes)),
+            Some(TK::Trait) => Item::Trait(self.parse_trait(attributes)),
+            Some(TK::Impl) => Item::Impl(self.parse_impl(attributes)),
             _ => self.unexpected("a top-level item"),
         }
     }
@@ -531,7 +593,7 @@ impl<'a> Parser<'a> {
     // ===== Functions =====
 
     /// Parse a `fn` item (optionally preceded by `async`).
-    pub fn parse_fn(&mut self) -> Function {
+    pub fn parse_fn(&mut self, attributes: Vec<Attribute>) -> Function {
         let start = self.pos;
         let is_async = self.eat(TK::Async);
         self.expect(TK::Fn);
@@ -592,7 +654,7 @@ impl<'a> Parser<'a> {
             ret_ty,
             body,
             span,
-            attributes: Vec::new(),
+            attributes,
             is_reversible,
             is_async,
             quantity,
@@ -726,7 +788,7 @@ impl<'a> Parser<'a> {
 
     // ===== Type definitions =====
 
-    fn parse_struct(&mut self) -> TypeDef {
+    fn parse_struct(&mut self, attributes: Vec<Attribute>) -> TypeDef {
         let start = self.pos;
         self.expect(TK::Struct);
         let name = self.parse_ident();
@@ -744,11 +806,11 @@ impl<'a> Parser<'a> {
             generics,
             kind: TypeDefKind::Struct(fields),
             span,
-            attributes: Vec::new(),
+            attributes,
         }
     }
 
-    fn parse_enum(&mut self) -> TypeDef {
+    fn parse_enum(&mut self, attributes: Vec<Attribute>) -> TypeDef {
         let start = self.pos;
         self.expect(TK::Enum);
         let name = self.parse_ident();
@@ -779,7 +841,7 @@ impl<'a> Parser<'a> {
             generics,
             kind: TypeDefKind::Enum(variants),
             span,
-            attributes: Vec::new(),
+            attributes,
         }
     }
 
@@ -850,7 +912,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_type_alias(&mut self) -> TypeDef {
+    fn parse_type_alias(&mut self, attributes: Vec<Attribute>) -> TypeDef {
         let start = self.pos;
         self.expect(TK::Type);
         let name = self.parse_ident();
@@ -863,13 +925,13 @@ impl<'a> Parser<'a> {
             generics: Vec::new(),
             kind: TypeDefKind::Alias(ty),
             span,
-            attributes: Vec::new(),
+            attributes,
         }
     }
 
     // ===== Const, imports, modules =====
 
-    fn parse_const(&mut self) -> ConstDef {
+    fn parse_const(&mut self, attributes: Vec<Attribute>) -> ConstDef {
         let start = self.pos;
         self.expect(TK::Const);
         let name = self.parse_ident();
@@ -888,10 +950,11 @@ impl<'a> Parser<'a> {
             ty,
             value,
             span,
+            attributes,
         }
     }
 
-    fn parse_import(&mut self) -> Import {
+    fn parse_import(&mut self, attributes: Vec<Attribute>) -> Import {
         let start = self.pos;
         self.expect(TK::Import);
         let first = self.parse_ident();
@@ -925,10 +988,11 @@ impl<'a> Parser<'a> {
             path,
             items,
             span: self.span_from(start),
+            attributes,
         }
     }
 
-    fn parse_module(&mut self) -> Module {
+    fn parse_module(&mut self, attributes: Vec<Attribute>) -> Module {
         let start = self.pos;
         self.expect(TK::Mod);
         let name = self.parse_ident();
@@ -948,10 +1012,11 @@ impl<'a> Parser<'a> {
             name,
             items,
             span: self.span_from(start),
+            attributes,
         }
     }
 
-    fn parse_extern_block(&mut self) -> ExternBlock {
+    fn parse_extern_block(&mut self, attributes: Vec<Attribute>) -> ExternBlock {
         let start = self.pos;
         self.expect(TK::Extern);
         let abi = if matches!(self.peek(), Some(TK::Str(_))) {
@@ -970,6 +1035,7 @@ impl<'a> Parser<'a> {
             abi,
             functions,
             span: self.span_from(start),
+            attributes,
         }
     }
 
@@ -1050,7 +1116,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Parse a trait definition: `trait Name[Generics] { items }`
-    fn parse_trait(&mut self) -> TraitDef {
+    fn parse_trait(&mut self, attributes: Vec<Attribute>) -> TraitDef {
         let start = self.pos;
         self.expect(TK::Trait);
         let name = self.parse_ident();
@@ -1075,6 +1141,7 @@ impl<'a> Parser<'a> {
             generics,
             items,
             span: self.span_from(start),
+            attributes,
         }
     }
 
@@ -1172,7 +1239,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Parse a trait implementation: `impl[Generics] Trait[Args] for Type { items }`
-    fn parse_impl(&mut self) -> TraitImpl {
+    fn parse_impl(&mut self, attributes: Vec<Attribute>) -> TraitImpl {
         let start = self.pos;
         self.expect(TK::Impl);
         let generics = if self.at(TK::LBracket) {
@@ -1207,15 +1274,17 @@ impl<'a> Parser<'a> {
             for_type,
             items,
             span: self.span_from(start),
+            attributes,
         }
     }
 
     /// Parse an impl item: associated type or function
     fn parse_impl_item(&mut self) -> ImplItem {
+        let attributes = self.parse_attributes();
         if self.at(TK::Type) {
             ImplItem::AssocType(self.parse_impl_assoc_type())
         } else if self.at(TK::Fn) || (self.at(TK::Async) && self.peek_n(1) == Some(&TK::Fn)) {
-            ImplItem::Fn(self.parse_fn())
+            ImplItem::Fn(self.parse_fn(attributes))
         } else {
             self.unexpected("an impl item (type or fn)")
         }
@@ -1592,6 +1661,94 @@ mod tests {
                 "`{src}` parsed but recorded: {:?}",
                 p.error()
             );
+        }
+    }
+}
+
+/// Attribute parsing tests
+#[cfg(test)]
+mod attr_tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_attribute_on_struct() {
+        let source = r#"
+#[test]
+struct TestStruct {
+    field: i32,
+}
+"#;
+        let result = parse_program(source);
+        assert!(result.is_ok(), "Failed to parse attribute on struct: {:?}", result.err());
+        let program = result.unwrap();
+        assert_eq!(program.items.len(), 1);
+        if let Item::TypeDef(type_def) = &program.items[0] {
+            assert_eq!(type_def.name.name, "TestStruct");
+            assert_eq!(type_def.attributes.len(), 1);
+            assert_eq!(type_def.attributes[0].name.name, "test");
+        } else {
+            panic!("Expected TypeDef");
+        }
+    }
+
+    #[test]
+    fn test_parse_attribute_with_args() {
+        let source = r#"
+#[allocator(arena)]
+struct TestStruct {
+    field: i32,
+}
+"#;
+        let result = parse_program(source);
+        assert!(result.is_ok(), "Failed to parse attribute with args: {:?}", result.err());
+        let program = result.unwrap();
+        assert_eq!(program.items.len(), 1);
+        if let Item::TypeDef(type_def) = &program.items[0] {
+            assert_eq!(type_def.attributes.len(), 1);
+            assert_eq!(type_def.attributes[0].name.name, "allocator");
+            assert_eq!(type_def.attributes[0].args.len(), 1);
+        } else {
+            panic!("Expected TypeDef");
+        }
+    }
+
+    #[test]
+    fn test_parse_multiple_attributes() {
+        let source = r#"
+#[test]
+#[inline]
+struct TestStruct {
+    field: i32,
+}
+"#;
+        let result = parse_program(source);
+        assert!(result.is_ok(), "Failed to parse multiple attributes: {:?}", result.err());
+        let program = result.unwrap();
+        assert_eq!(program.items.len(), 1);
+        if let Item::TypeDef(type_def) = &program.items[0] {
+            assert_eq!(type_def.attributes.len(), 2);
+            assert_eq!(type_def.attributes[0].name.name, "test");
+            assert_eq!(type_def.attributes[1].name.name, "inline");
+        } else {
+            panic!("Expected TypeDef");
+        }
+    }
+
+    #[test]
+    fn test_parse_attribute_on_function() {
+        let source = r#"
+#[inline]
+fn test_fn() -> i32 { return 42; }
+"#;
+        let result = parse_program(source);
+        assert!(result.is_ok(), "Failed to parse attribute on function: {:?}", result.err());
+        let program = result.unwrap();
+        assert_eq!(program.items.len(), 1);
+        if let Item::Function(func) = &program.items[0] {
+            assert_eq!(func.attributes.len(), 1);
+            assert_eq!(func.attributes[0].name.name, "inline");
+        } else {
+            panic!("Expected Function");
         }
     }
 }

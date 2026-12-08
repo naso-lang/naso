@@ -1,0 +1,49 @@
+[package]
+name = "naso-xdp"
+version = "0.1.0"
+edition = "2021"
+description = "AF_XDP / eBPF XDP integration for Naso - Kernel-assisted userspace networking"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/naso-lang/naso"
+keywords = ["xdp", "af-xdp", "ebpf", "networking", "kernel-bypass", "high-performance"]
+categories = ["network-programming", "system", "high-performance"]
+
+[features]
+default = []
+# AF_XDP zero-copy sockets
+af-xdp = ["dep:libbpf-sys", "dep:afxdp"]
+# eBPF XDP programs
+ebpf = ["dep:libbpf-sys", "dep:aya"]
+# Load balancer functionality
+load-balancer = ["ebpf", "af-xdp"]
+# TLS offload support
+tls-offload = ["ebpf", "af-xdp"]
+# Congestion control
+congestion-control = ["ebpf"]
+# Async integration
+async = ["dep:async-runtime"]
+
+[dependencies]
+libbpf-sys = { version = "0.3.0-1", optional = true, features = ["novendor"] }
+libc = { version = "0.2" }
+afxdp = { version = "0.4", optional = true }
+aya = { version = "0.13", optional = true, features = ["async_tokio"] }
+thiserror = "2.0"
+parking_lot = "0.12"
+crossbeam = "0.8"
+bitflags = "2.0"
+bytemuck = { version = "1.0", features = ["derive"] }
+rand = { version = "0.8" }
+serde_json = { version = "1.0" }
+nix = { version = "0.28" }
+num_cpus = "1.16"
+async-runtime = { path = "../async-runtime", optional = true }
+
+[build-dependencies]
+aya-build = { version = "0.2", optional = true }
+bindgen = { version = "0.69", optional = true }
+cc = "1.0"
+
+[profile.release]
+lto = true
+codegen-units = 1

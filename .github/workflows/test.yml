@@ -1,0 +1,142 @@
+name: Test
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, macos-latest, windows-latest]
+        features: [default, "io-uring"]
+        include:
+          # io-uring only available on Linux
+          - os: ubuntu-22.04
+            features: "io-uring"
+          - os: ubuntu-24.04
+            features: "io-uring"
+        exclude:
+          # io-uring only available on Linux
+          - os: macos-latest
+            features: "io-uring"
+          - os: windows-latest
+            features: "io-uring"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Install system dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libssl-dev \
+            liburing-dev \
+            llvm-17-dev \
+            clang-17 \
+            lld-17
+
+      - name: Install system dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install llvm openssl
+
+      - name: Install system dependencies (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          # Windows dependencies handled by rust toolchain
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Build
+        run: cargo build --workspace --features "${{ matrix.features }}"
+
+      - name: Run tests
+        run: cargo test --workspace --features "${{ matrix.features }}"
+
+      - name: Run async-specific tests
+        if: contains(matrix.features, 'io-uring') || matrix.features == 'default'
+        run: cargo test --package naso-compiler --lib async
+
+  # gVisor-specific test on Agent37
+  gvisor-test:
+    runs-on: agent37-gvisor
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            target/
+          key: gvisor-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Build (default features - mio/epoll on gVisor)
+        run: cargo build --workspace
+
+      - name: Run sync tests
+        run: cargo test --workspace
+
+      - name: Test async on gVisor (mio backend)
+        run: cargo test --package naso-compiler --lib async
+
+      - name: Verify kernel version
+        run: |
+          echo "Kernel: $(cat /proc/sys/kernel/osrelease)"
+          echo "gVisor detected: $(grep -q gvisor /proc/sys/kernel/osrelease && echo yes || echo no)"
+
+      - name: Run bench_simple (sync baseline)
+        run: |
+          cargo build --release -p bench_runner
+          /tmp/cargo-target/release/bench_runner &
+          sleep 3
+          wrk -t2 -c50 -d5s http://127.0.0.1:8099/plaintext || true
+          pkill -f bench_runner || true
+
+  # Documentation check
+  docs-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check docs exist
+        run: |
+          test -f docs/async.md && echo "docs/async.md exists"
+          test -f docs/CI.md && echo "docs/CI.md exists"
+      - name: Check for broken links in docs
+        run: |
+          # Basic check for common issues
+          grep -r "http://" docs/ || true
+          grep -r "https://" docs/ || true

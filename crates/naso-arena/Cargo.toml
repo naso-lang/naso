@@ -1,0 +1,40 @@
+[package]
+name = "naso-arena"
+version = "0.1.0"
+edition = "2021"
+description = "Specialized allocators for Naso — per-thread arenas, slab allocators, huge page support"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/naso-lang/naso"
+keywords = ["allocator", "arena", "slab", "huge-pages", "memory-management", "high-performance"]
+categories = ["memory-management", "system", "high-performance"]
+
+[features]
+default = ["arena", "slab", "huge-pages", "std"]
+arena = []
+slab = []
+huge-pages = []
+allocator-api = ["dep:allocator-api2"]
+std = []
+
+[dependencies]
+allocator-api2 = { version = "0.2", features = ["alloc"], optional = true }
+thiserror = "2.0"
+parking_lot = "0.12"
+crossbeam = { version = "0.8", features = ["alloc"] }
+libc = "0.2"
+bitflags = "2.0"
+once_cell = "1.19"
+nix = { version = "0.28", features = ["fs"] }
+
+[dev-dependencies]
+criterion = "0.5"
+rand = "0.8"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+
+[profile.bench]
+inherits = "release"
+debug = true

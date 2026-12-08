@@ -787,6 +787,7 @@ impl LoweringContext {
                     return_stmt,
                     tail_return_stmt: tail_value,
                     span: Some(func.span),
+                    is_async: func.is_async,
                 });
             }
             Item::Extern(extern_block) => {

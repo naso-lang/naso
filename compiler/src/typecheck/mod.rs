@@ -12,7 +12,10 @@
 
 pub mod check;
 pub mod constraints;
+pub mod dependent_erasure;
+pub mod effects;
 pub mod error;
+pub mod gradual_verification;
 pub mod inference;
 pub mod type_env;
 pub mod unify;
@@ -1225,6 +1228,7 @@ pub fn check_program(program: &mut Program) -> CheckResult {
                         ret_ty: Some(ret_ty.clone()),
                         quantity: Quantity::Many,
                         is_reversible: false,
+                        is_async: false,
                         span: extern_fn.span,
                     };
                     checker.env.functions.insert(extern_fn.name.clone(), sig.clone());
@@ -1253,6 +1257,12 @@ pub fn check_program(program: &mut Program) -> CheckResult {
         if let Item::Function(f) = item {
             if let Err(e) = checker.check_function(f) {
                 checker.error(e);
+            }
+            // Mark async functions for state machine lowering
+            if f.is_async {
+                if let Err(e) = check::mark_async_in_mir(&mut checker, f) {
+                    checker.error(e);
+                }
             }
         }
     }

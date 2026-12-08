@@ -1,12 +1,23 @@
 // Minimal benchmark server - no struct parameters
 extern "C" {
     fn naso_tcp_bind(addr: *u8, len: u64) -> u64;
+    fn naso_tcp_get_last_bound_fd() -> u64;
     fn naso_tcp_accept(fd: u64, out: *u64) -> u64;
     fn naso_accept_get_client(out: *u64) -> u64;
     fn naso_read(fd: u64, buf: *u8, max_len: u64) -> u64;
     fn naso_write(fd: u64, buf: *u8, len: u64) -> u64;
     fn naso_close(fd: u64) -> u64;
     fn naso_yield() -> u64;
+    
+    // Async operations (mio/epoll backend - works everywhere including gVisor)
+    fn naso_mio_init() -> u64;
+    fn naso_poll_add_listener(listener_fd: u64, out_ptr: *u64, callback: *u8, callback_len: u64) -> u64;
+    fn naso_poll_add_stream(stream_fd: u64, interest: u32) -> u64;
+    fn naso_read_async(fd: u64, buf_ptr: *u8, buf_len: u64, callback: *u8, callback_len: u64) -> u64;
+    fn naso_write_async(fd: u64, buf_ptr: *u8, buf_len: u64, callback: *u8, callback_len: u64) -> u64;
+    fn naso_check_read_completion(fd: u64) -> u64;
+    fn naso_check_write_completion(fd: u64) -> u64;
+    fn naso_tcp_accept_async(listener_fd: u64, out_ptr: *u64, out_len: u64, callback: *u8, callback_len: u64) -> u64;
 }
 
 fn handle_client(client_fd: u64) -> () {
@@ -33,8 +44,16 @@ fn handle_client(client_fd: u64) -> () {
 }
 
 fn main() {
-    let addr = [49, 50, 55, 46, 48, 46, 48, 46, 49, 58, 56, 48, 57, 57];
-    let listener_fd = naso_tcp_bind(addr as *u8, 14);
+    // Initialize mio async backend (works everywhere including gVisor)
+    let _ = naso_mio_init();
+    
+    // Bind to 0.0.0.0 for external access via agent37 expose
+    let addr = [48, 46, 48, 46, 48, 46, 48, 58, 56, 48, 57, 57];
+    let bind_fd = naso_tcp_bind(addr as *u8, 12);
+    if bind_fd == 0 {
+        return; // Bind failed
+    }
+    let listener_fd = bind_fd;
     let mut running = 1;
     let mut out = [0, 0];
     let out_ptr = out as *u64;

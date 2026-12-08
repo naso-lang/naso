@@ -662,6 +662,9 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                                         Ok(ptr_val) => BasicMetadataValueEnum::from(ptr_val),
                                         Err(_) => BasicMetadataValueEnum::from(v),
                                     }
+                                } else if let BasicValueEnum::PointerValue(_) = v {
+                                    // Value is already a proper LLVM pointer (e.g., from Cast handling)
+                                    BasicMetadataValueEnum::from(v)
                                 } else {
                                     BasicMetadataValueEnum::from(v)
                                 }
@@ -1700,6 +1703,18 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                         let ptr_type = self.value_builder.type_lowering().context().ptr_type(AddressSpace::default());
                         let ptr = builder
                             .build_int_to_ptr(ptr_val.into_int_value(), ptr_type, "array_ptr_cast")
+                            .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
+                        return Ok(ptr.into());
+                    }
+                } else if let BasicTypeEnum::IntType(_) = source_ty {
+                    // Integer to pointer cast (e.g., `0 as *u8` or `ptr as *u8`)
+                    // width=64 indicates a pointer target on 64-bit systems
+                    if width.map(|w| w == 64u8).unwrap_or(false) || width.is_none() {
+                        let builder = self.value_builder.builder();
+                        let i8_type = self.value_builder.type_lowering().int_type(crate::codegen::abi::IntWidth::I8);
+                        let ptr_type = self.value_builder.type_lowering().context().ptr_type(AddressSpace::default());
+                        let ptr = builder
+                            .build_int_to_ptr(v.into_int_value(), ptr_type, "int_to_ptr_cast")
                             .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
                         return Ok(ptr.into());
                     }

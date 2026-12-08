@@ -508,6 +508,8 @@ pub struct PirFunction {
     pub tail_return_stmt: Option<crate::ir::schedule_tree::StmtId>,
     /// Source location, for a diagnostic that can point at the function.
     pub span: Option<crate::ast::Span>,
+    /// Whether this function is async (creates a future state machine)
+    pub is_async: bool,
 }
 
 /// Complete PIR Module

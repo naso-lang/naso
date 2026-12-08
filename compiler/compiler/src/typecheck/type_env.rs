@@ -251,6 +251,7 @@ pub struct FunctionSig {
     pub ret_ty: Option<Type>,
     pub quantity: Quantity,
     pub is_reversible: bool,
+    pub is_async: bool,
     pub span: Span,
 }
 
@@ -571,6 +572,7 @@ impl TypeEnv {
             ret_ty: func.ret_ty.clone(),
             quantity: func.quantity,
             is_reversible: func.is_reversible,
+            is_async: func.is_async,
             span: func.span,
         };
         self.functions.insert(func.name.clone(), sig);

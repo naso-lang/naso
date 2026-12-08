@@ -3,5 +3,11 @@ name = "tokio_bench"
 version = "0.1.0"
 edition = "2021"
 
+[workspace]
+
+[[bin]]
+name = "tokio_bench"
+path = "src/main.rs"
+
 [dependencies]
 tokio = { version = "1", features = ["full"] }

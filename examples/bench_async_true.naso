@@ -1,0 +1,77 @@
+// Test async function compilation
+extern "C" {
+    fn naso_tcp_bind(addr: *u8, len: u64) -> u64;
+    fn naso_tcp_accept(fd: u64, out: *u64) -> u64;
+    fn naso_accept_get_client(out: *u64) -> u64;
+    fn naso_read_async(fd: u64, buf_ptr: *u8, buf_len: u64, callback: *u8, callback_len: u64) -> u64;
+    fn naso_write_async(fd: u64, buf_ptr: *u8, buf_len: u64, callback: *u8, callback_len: u64) -> u64;
+    fn naso_check_read_completion(fd: u64) -> u64;
+    fn naso_check_write_completion(fd: u64) -> u64;
+    fn naso_close(fd: u64) -> u64;
+    fn naso_yield() -> u64;
+    fn naso_mio_init() -> u64;
+}
+
+async fn handle_client_async(client_fd: u64) -> () {
+    // Async read request
+    let mut read_buf = [0; 16];
+    let _ = naso_read_async(client_fd, read_buf as *u8, 16, 0 as *u8, 0);
+    
+    // Wait for read completion (polling loop)
+    let mut read_done = 0;
+    while read_done == 0 {
+        read_done = naso_check_read_completion(client_fd);
+        if read_done == 0 {
+            naso_yield();
+        }
+    }
+    
+    // Async write response
+    let http_response: [u8; 52] = [
+        72, 84, 84, 80, 47, 49, 46, 49, 32, 50, 48, 48, 32, 79, 75, 13, 10,
+        67, 111, 110, 116, 101, 110, 116, 45, 76, 101, 110, 103, 116, 104, 58, 32, 49, 51, 13, 10,
+        13, 10,
+        72, 101, 108, 108, 111, 44, 32, 87, 111, 114, 108, 100, 33
+    ];
+    
+    let _ = naso_write_async(client_fd, http_response as *u8, 52, 0 as *u8, 0);
+    
+    // Wait for write completion
+    let mut write_done = 0;
+    while write_done == 0 {
+        write_done = naso_check_write_completion(client_fd);
+        if write_done == 0 {
+            naso_yield();
+        }
+    }
+    
+    let _ = naso_close(client_fd);
+}
+
+fn main() {
+    // Initialize mio async backend (works everywhere including gVisor)
+    let _ = naso_mio_init();
+    
+    // Bind to 0.0.0.0:8099
+    let addr = [48, 46, 48, 46, 48, 46, 48, 58, 56, 48, 57, 57];
+    let bind_fd = naso_tcp_bind(addr as *u8, 12);
+    if bind_fd == 0 {
+        return;
+    }
+    
+    let mut running = 1;
+    let mut out = [0, 0];
+    let out_ptr = out as *u64;
+    
+    while running != 0 {
+        // Use sync accept (blocking)
+        if naso_tcp_accept(bind_fd, out_ptr) != 0 {
+            let client_fd = naso_accept_get_client(out_ptr);
+            if client_fd != 0 {
+                // Call async function - this should create a future
+                handle_client_async(client_fd);
+            }
+        }
+        naso_yield();
+    }
+}

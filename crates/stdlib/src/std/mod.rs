@@ -18,3 +18,9 @@ pub mod tensor;
 
 // Phase 20 - Ecosystem modules (Naso source):
 // pkg_registry.naso
+
+// Phase 36 - SIMD-Accelerated Hot Paths:
+// simd_http.naso, simd_json.naso, simd_hash.naso, simd_tls.naso, simd_compress.naso
+
+// Phase 37 - Connection Lifecycle Optimization:
+// http_keepalive.naso, http2.naso, http3.naso, connection_pool.naso, tls_session.naso, compression.naso

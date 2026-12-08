@@ -1223,6 +1223,7 @@ mod tests {
             &pir_module.quantities,
             &pir_module.accesses,
             None,
+            None,  // module_builder
         );
         assert!(lowering.is_ok());
     }
@@ -1281,6 +1282,7 @@ mod tests {
             &pir_module.quantities,
             &pir_module.accesses,
             None,
+            None,  // module_builder
         )
         .expect("lowering construction")
     }

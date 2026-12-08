@@ -1,0 +1,432 @@
+// ============================================================================
+// Naso Connection Pool - Phase 37.4
+// ============================================================================
+// Connection pooling with health checks, per-host limits, reuse tracking
+// ============================================================================
+
+extern "C" {
+    // Pool management
+    fn naso_pool_create(config_ptr: *const u8, config_len: usize) -> u64;
+    fn naso_pool_free(pool: u64) -> u64;
+    
+    // Connection acquisition
+    fn naso_pool_get_connection(
+        pool: u64,
+        host_ptr: *const u8, host_len: usize,
+        port: u16, tls: u8, http_version: u8
+    ) -> u64;
+    fn naso_pool_return_connection(pool: u64, conn: u64) -> u64;
+    
+    // Pool statistics
+    fn naso_pool_get_stats(pool: u64, stats_ptr: *mut u8) -> u64;
+    fn naso_pool_get_host_stats(
+        pool: u64,
+        host_ptr: *const u8, host_len: usize,
+        port: u16, tls: u8, http_version: u8,
+        stats_ptr: *mut u8
+    ) -> u64;
+    
+    // Pool configuration
+    fn naso_pool_set_limits(pool: u64, max_total: u32, max_per_host: u32, max_idle_per_host: u32) -> u64;
+    fn naso_pool_set_timeouts(pool: u64, idle_ms: u64, connect_ms: u64, request_ms: u64) -> u64;
+    fn naso_pool_enable_keepalive(pool: u64, enabled: u8, timeout_ms: u64) -> u64;
+    
+    // Maintenance
+    fn naso_pool_run_maintenance(pool: u64) -> u64;
+    fn naso_pool_clear_host(pool: u64, host_ptr: *const u8, host_len: usize, port: u16, tls: u8, http_version: u8) -> u64;
+    fn naso_pool_clear_all(pool: u64) -> u64;
+}
+
+// Pool configuration
+struct PoolConfig {
+    max_connections: u32,
+    max_idle_per_host: u32,
+    max_per_host: u32,
+    idle_timeout_ms: u64,
+    connect_timeout_ms: u64,
+    request_timeout_ms: u64,
+    keep_alive: u8,
+    keep_alive_timeout_ms: u64,
+    health_check_interval_ms: u64,
+    validate_on_reuse: u8,
+    nodelay: u8,
+    http_version: u8,  // 0=HTTP/1.1, 1=HTTP/2, 2=HTTP/3
+    tls_enabled: u8,
+}
+
+impl PoolConfig {
+    pub fn default() -> Self {
+        PoolConfig {
+            max_connections: 100,
+            max_idle_per_host: 10,
+            max_per_host: 20,
+            idle_timeout_ms: 90000,
+            connect_timeout_ms: 10000,
+            request_timeout_ms: 30000,
+            keep_alive: 1,
+            keep_alive_timeout_ms: 75000,
+            health_check_interval_ms: 30000,
+            validate_on_reuse: 1,
+            nodelay: 1,
+            http_version: 1,  // HTTP/1.1
+            tls_enabled: 0,
+        }
+    }
+    
+    pub fn serialize(&self) -> [u8; 256] {
+        let mut buf = [0u8; 256];
+        let mut pos = 0;
+        
+        macro_rules! put_u32 {
+            ($val:expr) => {
+                buf[pos] = ($val >> 24) as u8; pos += 1;
+                buf[pos] = ($val >> 16) as u8; pos += 1;
+                buf[pos] = ($val >> 8) as u8; pos += 1;
+                buf[pos] = $val as u8; pos += 1;
+            };
+        }
+        
+        macro_rules! put_u64 {
+            ($val:expr) => {
+                buf[pos] = ($val >> 56) as u8; pos += 1;
+                buf[pos] = ($val >> 48) as u8; pos += 1;
+                buf[pos] = ($val >> 40) as u8; pos += 1;
+                buf[pos] = ($val >> 32) as u8; pos += 1;
+                buf[pos] = ($val >> 24) as u8; pos += 1;
+                buf[pos] = ($val >> 16) as u8; pos += 1;
+                buf[pos] = ($val >> 8) as u8; pos += 1;
+                buf[pos] = $val as u8; pos += 1;
+            };
+        }
+        
+        put_u32!(self.max_connections);
+        put_u32!(self.max_idle_per_host);
+        put_u32!(self.max_per_host);
+        
+        put_u64!(self.idle_timeout_ms);
+        put_u64!(self.connect_timeout_ms);
+        put_u64!(self.request_timeout_ms);
+        
+        buf[pos] = self.keep_alive; pos += 1;
+        
+        put_u64!(self.keep_alive_timeout_ms);
+        put_u64!(self.health_check_interval_ms);
+        
+        buf[pos] = self.validate_on_reuse; pos += 1;
+        buf[pos] = self.nodelay; pos += 1;
+        buf[pos] = self.http_version; pos += 1;
+        buf[pos] = self.tls_enabled; pos += 1;
+        
+        buf
+    }
+}
+
+// Pool statistics
+struct PoolStats {
+    total_connections: u32,
+    active_connections: u32,
+    idle_connections: u32,
+    connections_created: u64,
+    connections_reused: u64,
+    connections_failed: u64,
+    connections_closed: u64,
+    requests_queued: u64,
+    requests_completed: u64,
+    requests_failed: u64,
+    avg_wait_time_ms: f64,
+    max_wait_time_ms: u64,
+    reuse_rate: f32,
+}
+
+// Host-specific statistics
+struct HostPoolStats {
+    host: [u8; 256],
+    host_len: usize,
+    port: u16,
+    tls: u8,
+    http_version: u8,
+    active: u32,
+    idle: u32,
+    total_created: u64,
+    total_reused: u64,
+    total_failed: u64,
+}
+
+// Host key for pooling
+struct HostKey {
+    host: [u8; 256],
+    host_len: usize,
+    port: u16,
+    tls: u8,
+    http_version: u8,
+}
+
+impl HostKey {
+    pub fn new(host: &str, port: u16, tls: u8, http_version: u8) -> Self {
+        let mut key = HostKey {
+            host: [0; 256],
+            host_len: 0,
+            port,
+            tls,
+            http_version,
+        };
+        let bytes = host.as_bytes();
+        key.host_len = bytes.len().min(256);
+        key.host[..key.host_len].copy_from_slice(&bytes[..key.host_len]);
+        key
+    }
+    
+    pub fn serialize(&self) -> [u8; 272] {
+        let mut buf = [0u8; 272];
+        buf[0] = self.host_len as u8;
+        buf[1..1+self.host_len].copy_from_slice(&self.host[..self.host_len]);
+        buf[1+self.host_len] = (self.port >> 8) as u8;
+        buf[2+self.host_len] = self.port as u8;
+        buf[3+self.host_len] = self.tls;
+        buf[4+self.host_len] = self.http_version;
+        buf
+    }
+}
+
+// ============================================================================
+// High-level Connection Pool
+// ============================================================================
+
+struct ConnectionPool {
+    pool: u64,
+    config: PoolConfig,
+}
+
+impl ConnectionPool {
+    pub fn new(config: PoolConfig) -> Result<Self, HttpError> {
+        let config_bytes = config.serialize();
+        let pool = naso_pool_create(config_bytes as *u8, config_bytes.len());
+        if pool == 0 {
+            return Err(HttpError::PoolCreationFailed);
+        }
+        
+        Ok(ConnectionPool { pool, config })
+    }
+    
+    pub fn get_connection(&self, host: &str, port: u16, tls: u8, http_version: u8) -> Result<PooledConnection, HttpError> {
+        let conn = naso_pool_get_connection(self.pool, host as *u8, host.len(), port, tls, http_version);
+        if conn == 0 {
+            return Err(HttpError::PoolExhausted);
+        }
+        
+        Ok(PooledConnection { conn, pool: self.pool, host: host.to_string(), port, tls, http_version })
+    }
+    
+    pub fn return_connection(&self, conn: PooledConnection) -> Result<(), HttpError> {
+        let result = naso_pool_return_connection(self.pool, conn.conn);
+        if result == 0 {
+            return Err(HttpError::PoolReturnFailed);
+        }
+        Ok(())
+    }
+    
+    pub fn get_stats(&self) -> PoolStats {
+        let mut buf = [0u8; 512];
+        naso_pool_get_stats(self.pool, buf as *mut u8);
+        // Parse stats
+        PoolStats { total_connections: 0, active_connections: 0, idle_connections: 0, connections_created: 0, connections_reused: 0, connections_failed: 0, connections_closed: 0, requests_queued: 0, requests_completed: 0, requests_failed: 0, avg_wait_time_ms: 0.0, max_wait_time_ms: 0, reuse_rate: 0.0 }
+    }
+    
+    pub fn get_host_stats(&self, host: &str, port: u16, tls: u8, http_version: u8) -> HostPoolStats {
+        let mut buf = [0u8; 512];
+        naso_pool_get_host_stats(self.pool, host as *u8, host.len(), port, tls, http_version, buf as *mut u8);
+        HostPoolStats { host: [0; 256], host_len: 0, port, tls, http_version, active: 0, idle: 0, total_created: 0, total_reused: 0, total_failed: 0 }
+    }
+    
+    pub fn set_limits(&mut self, max_total: u32, max_per_host: u32, max_idle_per_host: u32) -> Result<(), HttpError> {
+        let result = naso_pool_set_limits(self.pool, max_total, max_per_host, max_idle_per_host);
+        if result == 0 { return Err(HttpError::ConfigFailed); }
+        self.config.max_connections = max_total;
+        self.config.max_per_host = max_per_host;
+        self.config.max_idle_per_host = max_idle_per_host;
+        Ok(())
+    }
+    
+    pub fn set_timeouts(&mut self, idle_ms: u64, connect_ms: u64, request_ms: u64) -> Result<(), HttpError> {
+        let result = naso_pool_set_timeouts(self.pool, idle_ms, connect_ms, request_ms);
+        if result == 0 { return Err(HttpError::ConfigFailed); }
+        self.config.idle_timeout_ms = idle_ms;
+        self.config.connect_timeout_ms = connect_ms;
+        self.config.request_timeout_ms = request_ms;
+        Ok(())
+    }
+    
+    pub fn enable_keepalive(&mut self, enabled: u8, timeout_ms: u64) -> Result<(), HttpError> {
+        let result = naso_pool_enable_keepalive(self.pool, enabled, timeout_ms);
+        if result == 0 { return Err(HttpError::ConfigFailed); }
+        self.config.keep_alive = enabled;
+        self.config.keep_alive_timeout_ms = timeout_ms;
+        Ok(())
+    }
+    
+    pub fn run_maintenance(&self) -> Result<(), HttpError> {
+        let result = naso_pool_run_maintenance(self.pool);
+        if result == 0 { return Err(HttpError::MaintenanceFailed); }
+        Ok(())
+    }
+    
+    pub fn clear_host(&self, host: &str, port: u16, tls: u8, http_version: u8) -> Result<(), HttpError> {
+        let result = naso_pool_clear_host(self.pool, host as *u8, host.len(), port, tls, http_version);
+        if result == 0 { return Err(HttpError::ClearFailed); }
+        Ok(())
+    }
+    
+    pub fn clear_all(&self) -> Result<(), HttpError> {
+        let result = naso_pool_clear_all(self.pool);
+        if result == 0 { return Err(HttpError::ClearFailed); }
+        Ok(())
+    }
+}
+
+impl Drop for ConnectionPool {
+    fn drop(&mut self) {
+        naso_pool_free(self.pool);
+    }
+}
+
+// ============================================================================
+// Pooled Connection Wrapper
+// ============================================================================
+
+struct PooledConnection {
+    conn: u64,
+    pool: u64,
+    host: String,
+    port: u16,
+    tls: u8,
+    http_version: u8,
+    acquired_at: u64,  // timestamp
+    returned: u8,
+}
+
+impl PooledConnection {
+    pub fn conn(&self) -> u64 { self.conn }
+    pub fn host(&self) -> &str { &self.host }
+    pub fn port(&self) -> u16 { self.port }
+    pub fn is_tls(&self) -> bool { self.tls != 0 }
+    pub fn http_version(&self) -> u8 { self.http_version }
+    pub fn acquired_at(&self) -> u64 { self.acquired_at }
+}
+
+impl Drop for PooledConnection {
+    fn drop(&mut self) {
+        if self.returned == 0 && self.conn != 0 {
+            // Auto-return to pool
+            naso_pool_return_connection(self.pool, self.conn);
+        }
+    }
+}
+
+// ============================================================================
+// HTTP Client with Connection Pool
+// ============================================================================
+
+struct PooledHttpClient {
+    pool: ConnectionPool,
+    default_headers: [u8; 4096],
+    default_headers_len: usize,
+    user_agent: [u8; 256],
+    user_agent_len: usize,
+}
+
+impl PooledHttpClient {
+    pub fn new(config: PoolConfig) -> Result<Self, HttpError> {
+        let pool = ConnectionPool::new(config)?;
+        
+        Ok(PooledHttpClient {
+            pool,
+            default_headers: [0; 4096],
+            default_headers_len: 0,
+            user_agent: [0; 256],
+            user_agent_len: 0,
+        })
+    }
+    
+    pub fn default_header(&mut self, name: &str, value: &str) -> Result<(), HttpError> {
+        // Add to default headers
+        Ok(())
+    }
+    
+    pub fn set_user_agent(&mut self, ua: &str) {
+        let bytes = ua.as_bytes();
+        self.user_agent_len = bytes.len().min(256);
+        self.user_agent[..self.user_agent_len].copy_from_slice(&bytes[..self.user_agent_len]);
+    }
+    
+    pub fn request(&mut self, req: HttpRequest) -> Result<HttpResponse, HttpError> {
+        // Determine host key from URL
+        let (host, port, tls, http_version) = parse_url(&req.url)?;
+        
+        // Get connection from pool
+        let mut pooled = self.pool.get_connection(&host, port, tls, http_version)?;
+        
+        // Use connection based on HTTP version
+        // For now, assume HTTP/1.1
+        let response = self.execute_http1(pooled.conn(), &req)?;
+        
+        // Return connection to pool
+        self.pool.return_connection(pooled)?;
+        
+        Ok(response)
+    }
+    
+    fn execute_http1(&self, conn: u64, req: &HttpRequest) -> Result<HttpResponse, HttpError> {
+        // Use naso_http1_request from http_keepalive.naso
+        let req_bytes = req.serialize();
+        let mut resp_buf = [0u8; 16384];
+        let resp_len = naso_http1_request(conn, req_bytes.as_ptr(), req_bytes.len(), resp_buf as *mut u8, resp_buf.len());
+        
+        if resp_len == 0 {
+            return Err(HttpError::RequestFailed);
+        }
+        
+        HttpResponse::deserialize(&resp_buf[..resp_len as usize])
+    }
+    
+    pub fn get(&mut self, url: &str) -> Result<HttpResponse, HttpError> {
+        self.request(HttpRequest::get(url))
+    }
+    
+    pub fn post(&mut self, url: &str, body: &[u8]) -> Result<HttpResponse, HttpError> {
+        let mut req = HttpRequest::post(url);
+        req = req.body(body);
+        self.request(req)
+    }
+    
+    pub fn get_stats(&self) -> PoolStats {
+        self.pool.get_stats()
+    }
+}
+
+// URL parsing helper
+fn parse_url(url: &str) -> Result<(String, u16, u8, u8), HttpError> {
+    let url = url.trim_start_matches("http://").trim_start_matches("https://");
+    let tls = if url.starts_with("https://") { 1 } else { 0 };
+    
+    let parts: Vec<&str> = url.split('/').collect();
+    let host_port = parts[0];
+    
+    let hp_parts: Vec<&str> = host_port.split(':').collect();
+    let host = hp_parts[0].to_string();
+    let port = hp_parts.get(1).and_then(|p| p.parse().ok()).unwrap_or(if tls == 1 { 443 } else { 80 });
+    
+    Ok((host, port, tls, 1))  // Default HTTP/1.1
+}
+
+enum HttpError {
+    PoolCreationFailed,
+    PoolExhausted,
+    PoolReturnFailed,
+    ConfigFailed,
+    MaintenanceFailed,
+    ClearFailed,
+    RequestFailed,
+    InvalidUrl,
+}
+
+// Reuse HttpRequest, HttpResponse from http_keepalive.naso

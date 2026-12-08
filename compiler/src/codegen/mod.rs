@@ -12,8 +12,10 @@
 //! - WGSL for WebGPU compute shaders
 
 pub mod abi;
+pub mod async_lowering;
 pub mod context;
 pub mod error;
+pub mod ffi;
 pub mod schedule_consumer;
 pub mod validate;
 pub mod wgsl;
@@ -38,8 +40,12 @@ pub mod distributed;
 use crate::ir::pir_types::PirModule;
 
 pub use abi::{QuantityAwareType, lower_pir_module_types, lower_pir_type};
+pub use async_lowering::{AsyncFunctionInfo, AsyncState, await_point_lowering, lower_async_function, state_machine_gen};
 pub use context::{CodegenTarget, OptLevel};
 pub use error::{CodegenError, CodegenResult};
+
+#[cfg(feature = "llvm")]
+pub use ffi::{AsyncFfiFunctions, gen_await_yield, gen_naso_read_async, gen_naso_write_async, gen_naso_tcp_accept_async, gen_poll_read_completion, gen_poll_write_completion, gen_poll_accept_completion, io_uring};
 
 #[cfg(feature = "llvm")]
 pub use context::CodegenContext;

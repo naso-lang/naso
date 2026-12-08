@@ -803,6 +803,11 @@ impl<'ctx> LLVMModuleBuilder<'ctx> {
         abi: &[EntryParam<'ctx>],
         view: &PirModule,
     ) -> CodegenResult<()> {
+        // If this is an async function, lower it as a state machine
+        if func.is_async {
+            return self.emit_async_function(func, function, abi, view);
+        }
+
         self.set_current_function(function);
         // The RETURN VALUE, evaluated in the function's exit block.
         //
@@ -907,6 +912,90 @@ impl<'ctx> LLVMModuleBuilder<'ctx> {
             callee_params.as_ref(),
             Some(self),
         )?;
+        self.value_builder = Some(value_builder);
+        Ok(())
+    }
+
+    /// Emit an async function as a state machine.
+    /// Async functions return a future (state machine) that can be polled.
+    fn emit_async_function(
+        &mut self,
+        func: &crate::ir::pir_types::PirFunction,
+        function: FunctionValue<'ctx>,
+        abi: &[EntryParam<'ctx>],
+        view: &PirModule,
+    ) -> CodegenResult<()> {
+        eprintln!("DEBUG: emit_async_function called for {}", func.name);
+        
+        // For now, emit the body directly but wrapped in async context
+        // The async lowering in expr_lowering handles async blocks and await
+        // For async functions, we treat the entire body as an async block
+        
+        self.set_current_function(function);
+        
+        // Build the function body as an async expression
+        let body_expr = crate::ir::pir_types::PirExpr::Async(
+            Box::new(crate::ir::pir_types::PirExpr::Block {
+                stmts: func.statements.iter().map(|s| s.id).collect(),
+                expr: func.tail_return_stmt.map(|id| {
+                    // Find the statement with this ID and use its body
+                    func.statements.iter()
+                        .find(|s| s.id == id)
+                        .map(|s| s.body.clone())
+                        .unwrap_or(crate::ir::pir_types::PirExpr::Unit(crate::ast::Span::dummy()))
+                }),
+                span: func.span,
+            })
+        );
+        
+        // Use the existing async lowering
+        let context = self.context.llvm_context();
+        let module = self.module;
+        let callee_params = self.callee_params.as_ref().cloned();
+        
+        // Take value_builder out temporarily to avoid borrow conflict
+        let mut value_builder = self
+            .value_builder
+            .take()
+            .expect("value_builder not initialized");
+        
+        // Build the async expression
+        let async_lowerer = crate::codegen::llvm::async_lowering::AsyncLowerer::new(
+            &mut value_builder,
+            &view.quantities,
+        );
+        
+        // We need to create a proper async lowering context
+        // For now, emit a simple stub that calls naso_yield and returns a future
+        // This is a placeholder - full async function lowering needs more work
+        
+        // Create a future struct type (state machine)
+        let future_type = context.struct_type(&[], false);
+        let future_ptr_type = future_type.ptr_type(inkwell::AddressSpace::default());
+        
+        // Allocate future
+        let entry_block = context.append_basic_block(function, "entry");
+        let builder = context.create_builder();
+        builder.position_at_end(entry_block);
+        
+        let future_alloca = builder.build_alloca(future_type, "future").map_err(|e| {
+            CodegenError::InstructionError(e.to_string())
+        })?;
+        
+        // Initialize future state to 0 (not started)
+        let state_field = future_type.get_field_type_at_index(0).unwrap();
+        let state_ptr = builder.build_struct_gep(future_type, future_alloca, 0, "state").map_err(|e| {
+            CodegenError::InstructionError(e.to_string())
+        })?;
+        builder.build_store(state_ptr, state_field.const_zero()).map_err(|e| {
+            CodegenError::InstructionError(e.to_string())
+        })?;
+        
+        // Return the future pointer
+        builder.build_return(Some(&future_alloca.as_basic_value_enum())).map_err(|e| {
+            CodegenError::InstructionError(e.to_string())
+        })?;
+        
         self.value_builder = Some(value_builder);
         Ok(())
     }

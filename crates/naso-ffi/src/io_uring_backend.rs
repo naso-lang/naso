@@ -1,14 +1,26 @@
 //! io_uring backend for high-performance async I/O
 //! This replaces the mio-based epoll backend with io_uring for batched syscalls
 
+#[cfg(feature = "io-uring")]
 use io_uring::{opcode, types, IoUring, cqueue};
+#[cfg(feature = "io-uring")]
 use std::collections::HashMap;
+#[cfg(feature = "io-uring")]
 use std::net::TcpStream;
+#[cfg(feature = "io-uring")]
 use std::os::unix::io::{AsRawFd, FromRawFd, IntoRawFd};
+#[cfg(feature = "io-uring")]
 use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(feature = "io-uring")]
 use std::task::Waker;
 
+#[cfg(feature = "io-uring")]
 use super::ensure_uring_background_thread;
+use super::ensure_mio_background_thread;
+use super::ensure_default_async_backend;
+use super::async_poll;
+use super::AsyncPoll;
+use super::ASYNC_POLL;
 
 /// Buffer pool for zero-copy I/O
 pub struct BufferPool {
@@ -339,13 +351,13 @@ pub extern "C" fn naso_uring_init() -> u64 {
     match UringPoller::new(4096) {
         Ok(poller) => {
             let _ = URING_POLLER.set(Mutex::new(poller));
+            // Start the background thread
+            ensure_uring_background_thread();
             1
         }
         Err(_) => 0,
     }
 }
-
-/// FFI: Submit async accept with io_uring
 #[unsafe(no_mangle)]
 pub extern "C" fn naso_tcp_accept_uring(
     listener_fd: u64,

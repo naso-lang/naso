@@ -1,0 +1,426 @@
+// ============================================================================
+// Naso TLS Session Resumption - Phase 37.5
+// ============================================================================
+// PSK + ticket resumption, 0-RTT early data, anti-replay protection
+// ============================================================================
+
+extern "C" {
+    // Client session cache
+    fn naso_tls_cache_create(max_sessions: u32, lifetime_ms: u64) -> u64;
+    fn naso_tls_cache_free(cache: u64) -> u64;
+    fn naso_tls_cache_store_session(
+        cache: u64,
+        server_name: *const u8, name_len: usize,
+        session_ptr: *const u8, session_len: usize
+    ) -> u64;
+    fn naso_tls_cache_get_session(
+        cache: u64,
+        server_name: *const u8, name_len: usize,
+        session_ptr: *mut u8, session_max_len: usize
+    ) -> u64;
+    fn naso_tls_cache_remove_session(cache: u64, server_name: *const u8, name_len: usize) -> u64;
+    fn naso_tls_cache_clear(cache: u64) -> u64;
+    fn naso_tls_cache_clean_expired(cache: u64) -> u64;
+    fn naso_tls_cache_get_stats(cache: u64, stats_ptr: *mut u8) -> u64;
+    
+    // Server ticket management
+    fn naso_tls_ticket_store(
+        cache: u64,
+        ticket_key: u64,
+        ticket_ptr: *const u8, ticket_len: usize,
+        lifetime_ms: u64
+    ) -> u64;
+    fn naso_tls_ticket_get(
+        cache: u64,
+        ticket_key: u64,
+        ticket_ptr: *mut u8, ticket_max_len: usize
+    ) -> u64;
+    fn naso_tls_ticket_remove(cache: u64, ticket_key: u64) -> u64;
+    
+    // Session data
+    fn naso_tls_session_serialize(session: *const u8, out_ptr: *mut u8, out_max_len: usize) -> u64;
+    fn naso_tls_session_deserialize(data: *const u8, data_len: usize, session_ptr: *mut u8) -> u64;
+    
+    // 0-RTT
+    fn naso_tls_0rtt_is_available(session: *const u8) -> u8;
+    fn naso_tls_0rtt_get_early_data_limit(session: *const u8) -> u64;
+    fn naso_tls_0rtt_accept_early_data(conn: u64) -> u64;
+    fn naso_tls_0rtt_reject_early_data(conn: u64) -> u64;
+    
+    // Anti-replay
+    fn naso_tls_antireplay_init(window_ms: u64, max_entries: u32) -> u64;
+    fn naso_tls_antireplay_check(ar: u64, key: *const u8, key_len: usize) -> u8;
+    fn naso_tls_antireplay_free(ar: u64) -> u64;
+}
+
+// TLS version
+struct TlsVersion {
+    TLS_1_2: u8 = 0,
+    TLS_1_3: u8 = 1,
+}
+
+// TLS session (client-side)
+struct TlsSession {
+    server_name: [u8; 256],
+    server_name_len: usize,
+    session_id: [u8; 32],
+    session_id_len: usize,
+    ticket: [u8; 4096],
+    ticket_len: usize,
+    cipher_suite: u16,
+    version: u8,
+    created_at: u64,
+    expires_at: u64,
+    alpn: [u8; 64],
+    alpn_len: usize,
+    zero_rtt_available: u8,
+    early_data_accepted: u8,
+    resumption_count: u32,
+}
+
+impl TlsSession {
+    pub fn is_expired(&self) -> bool {
+        current_time_ms() >= self.expires_at
+    }
+    
+    pub fn is_valid(&self) -> bool {
+        !self.is_expired() && (self.ticket_len > 0 || self.session_id_len > 0)
+    }
+    
+    pub fn remaining_lifetime(&self) -> u64 {
+        if self.is_expired() { 0 } else { self.expires_at - current_time_ms() }
+    }
+    
+    pub fn can_0rtt(&self) -> bool {
+        self.zero_rtt_available != 0 && self.version == TlsVersion::TLS_1_3 && !self.is_expired()
+    }
+}
+
+// Session ticket (server-side, stateless)
+struct SessionTicket {
+    data: [u8; 4096],
+    data_len: usize,
+    age_add: u32,
+    lifetime_ms: u64,
+    created_at: u64,
+}
+
+impl SessionTicket {
+    pub fn is_expired(&self) -> bool {
+        current_time_ms() - self.created_at >= self.lifetime_ms
+    }
+    
+    pub fn age(&self) -> u64 {
+        current_time_ms() - self.created_at
+    }
+    
+    pub fn ticket_age(&self) -> u64 {
+        (self.age() + self.age_add as u64).min(0xFFFFFFFF)
+    }
+}
+
+// Client session cache
+struct TlsClientCache {
+    cache: u64,
+}
+
+impl TlsClientCache {
+    pub fn new(max_sessions: u32, lifetime_ms: u64) -> Result<Self, TlsError> {
+        let cache = naso_tls_cache_create(max_sessions, lifetime_ms);
+        if cache == 0 {
+            return Err(TlsError::CacheCreationFailed);
+        }
+        Ok(TlsClientCache { cache })
+    }
+    
+    pub fn store_session(&self, server_name: &str, session: &TlsSession) -> Result<(), TlsError> {
+        // Serialize session
+        let mut buf = [0u8; 8192];
+        let len = naso_tls_session_serialize(session as *const u8, buf as *mut u8, buf.len());
+        if len == 0 {
+            return Err(TlsError::SerializationFailed);
+        }
+        
+        let result = naso_tls_cache_store_session(self.cache, server_name as *u8, server_name.len(), buf as *u8, len as usize);
+        if result == 0 {
+            return Err(TlsError::StoreFailed);
+        }
+        Ok(())
+    }
+    
+    pub fn get_session(&self, server_name: &str) -> Result<TlsSession, TlsError> {
+        let mut buf = [0u8; 8192];
+        let len = naso_tls_cache_get_session(self.cache, server_name as *u8, server_name.len(), buf as *mut u8, buf.len());
+        if len == 0 {
+            return Err(TlsError::SessionNotFound);
+        }
+        
+        // Deserialize
+        let mut session = TlsSession {
+            server_name: [0; 256], server_name_len: 0,
+            session_id: [0; 32], session_id_len: 0,
+            ticket: [0; 4096], ticket_len: 0,
+            cipher_suite: 0, version: 0,
+            created_at: 0, expires_at: 0,
+            alpn: [0; 64], alpn_len: 0,
+            zero_rtt_available: 0, early_data_accepted: 0,
+            resumption_count: 0,
+        };
+        
+        let result = naso_tls_session_deserialize(buf as *u8, len as usize, &mut session as *mut TlsSession);
+        if result == 0 {
+            return Err(TlsError::DeserializationFailed);
+        }
+        
+        Ok(session)
+    }
+    
+    pub fn remove_session(&self, server_name: &str) -> Result<(), TlsError> {
+        let result = naso_tls_cache_remove_session(self.cache, server_name as *u8, server_name.len());
+        if result == 0 {
+            return Err(TlsError::RemoveFailed);
+        }
+        Ok(())
+    }
+    
+    pub fn clear(&self) -> Result<(), TlsError> {
+        let result = naso_tls_cache_clear(self.cache);
+        if result == 0 { return Err(TlsError::ClearFailed); }
+        Ok(())
+    }
+    
+    pub fn clean_expired(&self) -> Result<(), TlsError> {
+        let result = naso_tls_cache_clean_expired(self.cache);
+        if result == 0 { return Err(TlsError::CleanFailed); }
+        Ok(())
+    }
+    
+    pub fn get_stats(&self) -> CacheStats {
+        let mut buf = [0u8; 256];
+        naso_tls_cache_get_stats(self.cache, buf as *mut u8);
+        // Parse stats
+        CacheStats { total_sessions: 0, total_tickets: 0, sessions_stored: 0, sessions_resumed: 0, sessions_missed: 0, sessions_evicted: 0, tickets_stored: 0, tickets_resumed: 0, tickets_missed: 0, hit_rate: 0.0 }
+    }
+}
+
+impl Drop for TlsClientCache {
+    fn drop(&mut self) {
+        naso_tls_cache_free(self.cache);
+    }
+}
+
+// Server ticket cache (stateless resumption)
+struct TlsServerCache {
+    cache: u64,
+}
+
+impl TlsServerCache {
+    pub fn new(max_tickets: u32, lifetime_ms: u64) -> Result<Self, TlsError> {
+        // Use same cache mechanism
+        let cache = naso_tls_cache_create(max_tickets, lifetime_ms);
+        if cache == 0 {
+            return Err(TlsError::CacheCreationFailed);
+        }
+        Ok(TlsServerCache { cache })
+    }
+    
+    pub fn store_ticket(&self, ticket: &SessionTicket) -> Result<u64, TlsError> {
+        // Generate key from ticket data (hash)
+        let key = hash_ticket(&ticket.data[..ticket.data_len]);
+        
+        let result = naso_tls_ticket_store(self.cache, key, ticket.data as *u8, ticket.data_len, ticket.lifetime_ms);
+        if result == 0 {
+            return Err(TlsError::StoreFailed);
+        }
+        Ok(key)
+    }
+    
+    pub fn get_ticket(&self, key: u64) -> Result<SessionTicket, TlsError> {
+        let mut buf = [0u8; 4096];
+        let len = naso_tls_ticket_get(self.cache, key, buf as *mut u8, buf.len());
+        if len == 0 {
+            return Err(TlsError::TicketNotFound);
+        }
+        
+        Ok(SessionTicket {
+            data: buf,
+            data_len: len as usize,
+            age_add: 0,  // Would be in ticket
+            lifetime_ms: 0,
+            created_at: 0,
+        })
+    }
+    
+    pub fn remove_ticket(&self, key: u64) -> Result<(), TlsError> {
+        let result = naso_tls_ticket_remove(self.cache, key);
+        if result == 0 { return Err(TlsError::RemoveFailed); }
+        Ok(())
+    }
+}
+
+impl Drop for TlsServerCache {
+    fn drop(&mut self) {
+        naso_tls_cache_free(self.cache);
+    }
+}
+
+// Cache statistics
+struct CacheStats {
+    total_sessions: usize,
+    total_tickets: usize,
+    sessions_stored: u64,
+    sessions_resumed: u64,
+    sessions_missed: u64,
+    sessions_evicted: u64,
+    tickets_stored: u64,
+    tickets_resumed: u64,
+    tickets_missed: u64,
+    hit_rate: f32,
+}
+
+// Anti-replay protection for 0-RTT
+struct AntiReplay {
+    ar: u64,
+}
+
+impl AntiReplay {
+    pub fn new(window_ms: u64, max_entries: u32) -> Result<Self, TlsError> {
+        let ar = naso_tls_antireplay_init(window_ms, max_entries);
+        if ar == 0 {
+            return Err(TlsError::AntiReplayInitFailed);
+        }
+        Ok(AntiReplay { ar })
+    }
+    
+    pub fn check(&self, key: &[u8]) -> bool {
+        naso_tls_antireplay_check(self.ar, key as *u8, key.len()) != 0
+    }
+    
+    pub fn check_and_record(&self, key: &[u8]) -> bool {
+        // Returns true if replay detected (key already seen)
+        self.check(key)
+    }
+}
+
+impl Drop for AntiReplay {
+    fn drop(&mut self) {
+        naso_tls_antireplay_free(self.ar);
+    }
+}
+
+// 0-RTT manager
+struct ZeroRttManager {
+    client_cache: TlsClientCache,
+    anti_replay: AntiReplay,
+    max_early_data: usize,
+}
+
+impl ZeroRttManager {
+    pub fn new(cache: TlsClientCache, anti_replay: AntiReplay, max_early_data: usize) -> Self {
+        ZeroRttManager { client_cache: cache, anti_replay, max_early_data }
+    }
+    
+    pub fn is_0rtt_available(&self, server_name: &str) -> bool {
+        if let Ok(session) = self.client_cache.get_session(server_name) {
+            session.can_0rtt()
+        } else { false }
+    }
+    
+    pub fn process_early_data(&self, server_name: &str, data: &[u8]) -> Result<&[u8], TlsError> {
+        // Check anti-replay
+        let session = self.client_cache.get_session(server_name)?;
+        let replay_key = format!("{}:{}", server_name, session.ticket_age());
+        
+        if self.anti_replay.check_and_record(replay_key.as_bytes()) {
+            return Err(TlsError::ReplayDetected);
+        }
+        
+        // Check early data size
+        if data.len() > self.max_early_data {
+            return Err(TlsError::EarlyDataTooLarge);
+        }
+        
+        Ok(data)
+    }
+    
+    pub fn accept_early_data(&self, conn: u64) -> Result<(), TlsError> {
+        let result = naso_tls_0rtt_accept_early_data(conn);
+        if result == 0 { return Err(TlsError::EarlyDataAcceptFailed); }
+        Ok(())
+    }
+    
+    pub fn reject_early_data(&self, conn: u64) -> Result<(), TlsError> {
+        let result = naso_tls_0rtt_reject_early_data(conn);
+        if result == 0 { return Err(TlsError::EarlyDataRejectFailed); }
+        Ok(())
+    }
+}
+
+// TLS session manager (integrates with rustls)
+struct TlsSessionManager {
+    client_cache: TlsClientCache,
+    server_cache: Option<TlsServerCache>,
+    zero_rtt_manager: Option<ZeroRttManager>,
+}
+
+impl TlsSessionManager {
+    pub fn new(client_cache: TlsClientCache) -> Self {
+        TlsSessionManager {
+            client_cache,
+            server_cache: None,
+            zero_rtt_manager: None,
+        }
+    }
+    
+    pub fn with_server_cache(mut self, server_cache: TlsServerCache) -> Self {
+        self.server_cache = Some(server_cache);
+        self
+    }
+    
+    pub fn with_zero_rtt(mut self, manager: ZeroRttManager) -> Self {
+        self.zero_rtt_manager = Some(manager);
+        self
+    }
+    
+    pub fn get_session(&self, server_name: &str) -> Result<TlsSession, TlsError> {
+        self.client_cache.get_session(server_name)
+    }
+    
+    pub fn store_session(&self, server_name: &str, session: &TlsSession) -> Result<(), TlsError> {
+        self.client_cache.store_session(server_name, session)
+    }
+}
+
+// Hash function for ticket key
+fn hash_ticket(data: &[u8]) -> u64 {
+    // Simple FNV-1a hash
+    let mut hash: u64 = 14695981039346656037;
+    for &byte in data {
+        hash ^= byte as u64;
+        hash = hash.wrapping_mul(1099511628211);
+    }
+    hash
+}
+
+// Current time in milliseconds
+fn current_time_ms() -> u64 {
+    // In real impl, would use system time
+    0
+}
+
+enum TlsError {
+    CacheCreationFailed,
+    SerializationFailed,
+    DeserializationFailed,
+    StoreFailed,
+    SessionNotFound,
+    RemoveFailed,
+    ClearFailed,
+    CleanFailed,
+    TicketNotFound,
+    AntiReplayInitFailed,
+    ReplayDetected,
+    EarlyDataTooLarge,
+    EarlyDataAcceptFailed,
+    EarlyDataRejectFailed,
+}

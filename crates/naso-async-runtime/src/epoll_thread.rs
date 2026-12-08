@@ -136,14 +136,10 @@ pub fn start_accept_thread(
         
         // Create TcpListener once and reuse for all accept calls
         let listener = unsafe { std::net::TcpListener::from_raw_fd(listener_fd as std::os::fd::RawFd) };
-        std::mem::forget(listener);
         
         while !shutdown_clone.load(Ordering::Acquire) {
             match listener.accept() {
                 Ok((stream, _addr)) => {
-                    // Don't close the listener fd when this TcpListener is dropped
-                    std::mem::forget(listener);
-                    
                     let stream_fd = stream.as_raw_fd() as u64;
                     eprintln!("[ACCEPT_THREAD] accept returned fd={}", stream_fd);
                     let errno = 0;
@@ -163,9 +159,6 @@ pub fn start_accept_thread(
                     completions.push(completion);
                 }
                 Err(e) => {
-                    // Don't close the listener fd when this TcpListener is dropped
-                    std::mem::forget(listener);
-                    
                     let errno = e.raw_os_error().unwrap_or(0);
                     eprintln!("[ACCEPT_THREAD] accept failed: errno={}", errno);
                     if errno == libc::EINTR {

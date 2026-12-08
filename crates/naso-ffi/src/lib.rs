@@ -63,15 +63,11 @@ pub fn ensure_mio_background_thread() {
 #[cfg(feature = "io-uring")]
 pub fn ensure_default_async_backend() {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        eprintln!(">>> ensure_default_async_backend: io-uring feature enabled, calling io_uring_available");
         if io_uring_available() {
-            eprintln!(">>> ensure_default_async_backend: io_uring_available returned true, calling ensure_uring_background_thread");
             ensure_uring_background_thread();
         } else {
-            eprintln!(">>> ensure_default_async_backend: io_uring_available returned false, calling ensure_mio_background_thread");
             ensure_mio_background_thread();
         }
-        eprintln!(">>> ensure_default_async_backend: done");
     }));
     if let Err(e) = result {
         eprintln!(">>> PANIC CAUGHT in ensure_default_async_backend: {:?}", e);
@@ -80,33 +76,26 @@ pub fn ensure_default_async_backend() {
 
 #[cfg(not(feature = "io-uring"))]
 pub fn ensure_default_async_backend() {
-    eprintln!(">>> ensure_default_async_backend: io-uring feature NOT enabled, calling ensure_mio_background_thread");
     ensure_mio_background_thread();
-    eprintln!(">>> ensure_default_async_backend: done");
 }
 
 /// Check if io_uring is available on the current system (Linux 5.1+)
 #[cfg(feature = "io-uring")]
 fn io_uring_available() -> bool {
-    eprintln!(">>> io_uring_available: checking kernel version");
     // Check kernel version >= 5.1
     if let Ok(release) = std::fs::read_to_string("/proc/sys/kernel/osrelease") {
-        eprintln!(">>> io_uring_available: read kernel release: {}", release.trim());
         if let Some(version_str) = release.lines().next() {
             // Parse version like "5.15.0" or "6.1.0"
             let parts: Vec<&str> = version_str.split('.').collect();
             if parts.len() >= 2 {
                 if let (Ok(major), Ok(minor)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>()) {
-                    eprintln!(">>> io_uring_available: parsed major={}, minor={}", major, minor);
                     if major > 5 || (major == 5 && minor >= 1) {
-                        eprintln!(">>> io_uring_available: kernel version sufficient, checking syscalls");
                         return io_uring_syscalls_exist();
                     }
                 }
             }
         }
     }
-    eprintln!(">>> io_uring_available: returning false");
     false
 }
 
@@ -213,7 +202,6 @@ static FD_TABLE: OnceLock<Mutex<FdTable>> = OnceLock::new();
 struct FdTable {
     listeners: HashMap<u64, TcpListener>,
     streams: HashMap<u64, Arc<Mutex<std::net::TcpStream>>>,
-    next_fd: u64,
 }
 
 impl FdTable {
@@ -221,22 +209,21 @@ impl FdTable {
         Self {
             listeners: HashMap::new(),
             streams: HashMap::new(),
-            next_fd: 1,
         }
     }
 
     fn insert_listener(&mut self, listener: TcpListener) -> u64 {
-        let fd = self.next_fd;
-        self.next_fd += 1;
-        self.listeners.insert(fd, listener);
-        fd
+        // Use the raw socket FD as the key
+        let raw_fd = listener.as_raw_fd() as u64;
+        self.listeners.insert(raw_fd, listener);
+        raw_fd
     }
 
     fn insert_stream(&mut self, stream: std::net::TcpStream) -> u64 {
-        let fd = self.next_fd;
-        self.next_fd += 1;
-        self.streams.insert(fd, Arc::new(Mutex::new(stream)));
-        fd
+        // Use the raw socket FD as the key, not an auto-incrementing counter
+        let raw_fd = stream.as_raw_fd() as u64;
+        self.streams.insert(raw_fd, Arc::new(Mutex::new(stream)));
+        raw_fd
     }
 
     fn get_stream(&mut self, fd: u64) -> Option<Arc<Mutex<std::net::TcpStream>>> {
@@ -272,26 +259,64 @@ pub extern "C" fn naso_tcp_bind(addr_ptr: *const u8, addr_len: usize) -> u64 {
             return 0;
         }
     };
-    match TcpListener::bind(addr_str) {
-        Ok(listener) => {
-            // Set non-blocking for mio compatibility
-            if let Err(e) = listener.set_nonblocking(true) {
-                eprintln!("naso_tcp_bind: set_nonblocking error: {:?}", e);
-            } else {
-                eprintln!("naso_tcp_bind: set_nonblocking SUCCESS");
-            }
-            let mut table = fd_table().lock().unwrap();
-            let fd = table.insert_listener(listener);
-            eprintln!("naso_tcp_bind: success fd={}", fd);
-            // Store as last bound fd for workaround
-            LAST_BOUND_FD.store(fd, Ordering::Relaxed);
-            fd
-        }
+    
+    // Use socket2 for explicit socket creation and listen (like naso_tcp_bind_reuseport)
+    use std::os::unix::io::{AsRawFd, FromRawFd};
+    use std::net::TcpListener;
+    
+    let socket = match socket2::Socket::new(
+        socket2::Domain::IPV4,
+        socket2::Type::STREAM,
+        Some(socket2::Protocol::TCP),
+    ) {
+        Ok(s) => s,
         Err(e) => {
-            eprintln!("naso_tcp_bind: bind error: {:?}", e);
-            0
+            eprintln!("naso_tcp_bind: socket create error: {:?}", e);
+            return 0;
         }
+    };
+    
+    // Set reuse address
+    if let Err(e) = socket.set_reuse_address(true) {
+        eprintln!("naso_tcp_bind: set_reuse_address error: {:?}", e);
     }
+    
+    // Parse address
+    let addr: std::net::SocketAddr = match addr_str.parse() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("naso_tcp_bind: addr parse error: {:?}", e);
+            return 0;
+        }
+    };
+    
+    // Bind
+    let sock_addr: socket2::SockAddr = addr.into();
+    if let Err(e) = socket.bind(&sock_addr) {
+        eprintln!("naso_tcp_bind: bind error: {:?}", e);
+        return 0;
+    }
+    
+    // Listen with large backlog
+    if let Err(e) = socket.listen(1024) {
+        eprintln!("naso_tcp_bind: listen error: {:?}", e);
+        return 0;
+    }
+    
+    // Convert to TcpListener
+    let listener: TcpListener = unsafe { TcpListener::from_raw_fd(socket.as_raw_fd()) };
+    // Don't close the socket when listener is dropped
+    std::mem::forget(socket);
+    
+    // Keep listener blocking for accept (works better on gVisor)
+    let _ = listener.set_nonblocking(false);
+    eprintln!("naso_tcp_bind: listener is blocking (no mio registration for listeners)");
+    let mut table = fd_table().lock().unwrap();
+    let fd = table.insert_listener(listener);
+    eprintln!("naso_tcp_bind: success fd={}", fd);
+    // Store as last bound fd for workaround
+    LAST_BOUND_FD.store(fd, Ordering::Relaxed);
+    fd
 }
 
 /// Get the last successfully bound file descriptor (workaround for Naso compiler return value handling)
@@ -324,7 +349,7 @@ pub extern "C" fn naso_tcp_bind_reuseport(addr_ptr: *const u8, addr_len: usize) 
     };
     
     // Create socket with SO_REUSEPORT
-    use std::os::unix::io::FromRawFd;
+    use std::os::unix::io::{AsRawFd, FromRawFd};
     use std::net::TcpListener;
     
     let socket = match socket2::Socket::new(
@@ -579,13 +604,10 @@ pub extern "C" fn naso_async_init() -> u64 {
 /// Extract client_fd from accept out array (out[1])
 #[unsafe(no_mangle)]
 pub extern "C" fn naso_accept_get_client(out: *const u64) -> u64 {
-    eprintln!(">>> naso_accept_get_client called with out={:?}", out);
     if out.is_null() {
-        eprintln!(">>> naso_accept_get_client: null out, returning 0");
         return 0;
     }
     let out_slice = unsafe { std::slice::from_raw_parts(out, 2) };
-    eprintln!(">>> naso_accept_get_client: out[0]={}, out[1]={}", out_slice[0], out_slice[1]);
     out_slice[1]
 }
 
@@ -1270,19 +1292,14 @@ pub extern "C" fn naso_spawn_future(future_ptr: *mut FutureHandle) -> u64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn naso_yield() -> u64 {
-    eprintln!(">>> naso_yield called");
     // Poll async I/O completions
-    eprintln!(">>> naso_yield: attempting to lock async_poll");
     let lock_result = async_poll().lock();
     match lock_result {
         Ok(mut poll_guard) => {
-            eprintln!(">>> naso_yield: locked async_poll, polling");
-            // Use 1ms timeout to avoid busy-looping while still being responsive
-            let result = poll_guard.poll_once(Some(std::time::Duration::from_millis(1)));
-            eprintln!(">>> naso_yield: poll_once returned {:?}", result);
+            // Use 10ms timeout - balance between responsiveness and overhead
+            let _ = poll_guard.poll_once(Some(std::time::Duration::from_millis(5)));
         }
         Err(e) => {
-            eprintln!(">>> naso_yield: failed to lock async_poll: {:?}", e);
             panic!("Failed to lock async_poll: {:?}", e);
         }
     }
@@ -1419,7 +1436,7 @@ pub extern "C" fn naso_channel_free(channel: *mut std::ffi::c_void) {
 use mio::{Events, Interest, Poll, Token};
 use mio::unix::SourceFd;
 use std::net::TcpStream;
-use std::os::unix::io::FromRawFd;
+use std::os::unix::io::{AsRawFd, FromRawFd};
 use std::task::Waker;
 
 /// Global poll registry for async I/O
@@ -1487,11 +1504,34 @@ impl AsyncPoll {
         let token = Token(self.next_token);
         self.next_token += 1;
         
-        eprintln!("REGISTER_LISTENER: listener_fd={}, out_ptr={:p}, callback={}", listener_fd, out_ptr, callback);
-        
         // gVisor epoll doesn't work with cloned sockets or raw FD registration.
         // Don't register with mio. Instead, we'll check listeners directly in poll_once
         // using non-blocking accept().
+        // Set the listener to non-blocking mode for async accept to work.
+        let mio_source = if let Ok(mut table) = fd_table().lock() {
+            if let Some(listener) = table.listeners.get_mut(&listener_fd) {
+                let _ = listener.set_nonblocking(true);
+                // Try to create a mio source from the listener for event notification
+                let listener_clone = listener.try_clone();
+                drop(table);
+                if let Ok(listener_clone) = listener_clone {
+                    let mut mio_listener = mio::net::TcpListener::from_std(listener_clone);
+                    // Register with mio for READABLE events
+                    if let Err(e) = self.poll.registry().register(&mut mio_listener, token, Interest::READABLE) {
+                        None
+                    } else {
+                        Some(MioSource::Listener(mio_listener))
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        
         // Zero the out buffer (Naso may not zero-initialize)
         unsafe {
             let out_ptr = out_ptr as *mut u64;
@@ -1518,7 +1558,7 @@ impl AsyncPoll {
                 bytes_read: 0,
                 bytes_written: 0,
                 accept_completed: false,
-                source: None,
+                source: mio_source,
                 read_buffer: Vec::new(),
             },
         );
@@ -1531,8 +1571,18 @@ impl AsyncPoll {
         let token = Token(self.next_token);
         self.next_token += 1;
         
-        let stream = unsafe { TcpStream::from_raw_fd(stream_fd as i32) };
-        let mut source = mio::net::TcpStream::from_std(stream);
+        // Get the stream from FD table and clone it for mio
+        let stream_clone = {
+            let mut table = fd_table().lock().unwrap();
+            if let Some(stream_arc) = table.streams.get(&stream_fd) {
+                let stream_guard = stream_arc.lock().unwrap();
+                stream_guard.try_clone().unwrap()
+            } else {
+                return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "Stream not found in FD table"));
+            }
+        };
+        
+        let mut source = mio::net::TcpStream::from_std(stream_clone);
         
         self.poll.registry().register(&mut source, token, interest)?;
         
@@ -1564,7 +1614,8 @@ impl AsyncPoll {
     }
 
     fn register_stream_with_buffer(&mut self, stream_fd: u64, interest: Interest, buf_ptr: usize, buf_len: usize, callback: usize, out_token: *mut u64) {
-        eprintln!("REGISTER_STREAM_WITH_BUFFER CALLED: stream_fd={}, interest={:?}, buf_ptr={}, buf_len={}", stream_fd, interest, buf_ptr, buf_len);
+        // Remove any existing stream registration for this fd to avoid duplicates
+        self.registrations.retain(|_, reg| !(reg.is_listener == false && reg.fd == stream_fd));
         
         let token = Token(self.next_token);
         self.next_token += 1;
@@ -1577,29 +1628,29 @@ impl AsyncPoll {
             }
         }
         
-        // Verify the stream FD is valid by checking it in the FD table
-        {
-            let table = fd_table().lock().unwrap();
-            let stream_exists = table.streams.contains_key(&stream_fd);
-            eprintln!("REGISTER_STREAM_WITH_BUFFER: stream_fd={} exists in FD table: {}", stream_fd, stream_exists);
-            if !stream_exists {
-                eprintln!("REGISTER_STREAM_WITH_BUFFER: ERROR - stream_fd={} NOT in FD table!", stream_fd);
-            }
-        }
-        
-        // On gVisor, mio registration fails with PermissionDenied.
-        // Don't register with mio - we'll do all I/O directly in poll_once/check_streams
-        // Just ensure the stream is non-blocking.
-        {
+        // Get the stream from FD table and clone it for mio
+        let source = {
             let mut table = fd_table().lock().unwrap();
             if let Some(stream_arc) = table.streams.get(&stream_fd) {
-                let stream = stream_arc.lock().unwrap();
-                let _ = stream.set_nonblocking(true);
+                let stream_clone = {
+                    let stream_guard = stream_arc.lock().unwrap();
+                    stream_guard.try_clone().unwrap()
+                };
+                drop(table);
+                
+                let mut mio_source = mio::net::TcpStream::from_std(stream_clone);
+                
+                // Register with mio poll for the requested interest
+                if let Err(e) = self.poll.registry().register(&mut mio_source, token, interest) {
+                    eprintln!("REGISTER_STREAM_WITH_BUFFER: mio register error: {:?}", e);
+                }
+                
+                Some(MioSource::Stream(mio_source))
+            } else {
+                eprintln!("REGISTER_STREAM_WITH_BUFFER: ERROR - stream_fd={} NOT in FD table!", stream_fd);
+                None
             }
-        }
-        
-        // No mio source - we do direct I/O in polling functions
-        let source = None;
+        };
         
         self.registrations.insert(
             token,
@@ -1611,10 +1662,10 @@ impl AsyncPoll {
                 out_ptr: 0,
                 read_callback: callback,
                 write_callback: callback,
-                read_buf_ptr: buf_ptr,
-                read_buf_len: buf_len,
-                write_buf_ptr: buf_ptr,
-                write_buf_len: buf_len,
+                read_buf_ptr: if interest.is_readable() { buf_ptr } else { 0 },
+                read_buf_len: if interest.is_readable() { buf_len } else { 0 },
+                write_buf_ptr: if interest.is_writable() { buf_ptr } else { 0 },
+                write_buf_len: if interest.is_writable() { buf_len } else { 0 },
                 read_completed: false,
                 write_completed: false,
                 bytes_read: 0,
@@ -1665,55 +1716,58 @@ impl AsyncPoll {
     }
 
     fn check_listeners_for_accept(&mut self) {
-        eprintln!("check_listeners_for_accept: START");
         // Collect listener tokens first to avoid borrow issues
         let listener_tokens: Vec<Token> = self.registrations
             .iter()
             .filter(|(_, reg)| reg.is_listener && reg.out_ptr != 0)
             .map(|(token, _)| *token)
             .collect();
-        eprintln!("check_listeners_for_accept: found {} listeners with out_ptr", listener_tokens.len());
         
         for token in listener_tokens {
             if let Some(reg) = self.registrations.get_mut(&token) {
                 if reg.is_listener && reg.out_ptr != 0 {
                     let out_ptr = reg.out_ptr as *mut u64;
+                    eprintln!("check_listeners: checking listener_fd={}", reg.fd);
+                    // Use the listener directly from the fd_table (hold lock briefly for accept)
                     let mut table = fd_table().lock().unwrap();
+                    eprintln!("check_listeners: fd_table listeners={:?}, streams={:?}", table.listeners.keys().collect::<Vec<_>>(), table.streams.keys().collect::<Vec<_>>());
                     if let Some(listener) = table.listeners.get(&reg.fd) {
-                        // Clone the listener while holding the lock, then drop lock
+                        eprintln!("check_listeners: calling accept on listener_fd={}", reg.fd);
+                        // Debug: print listener local address
+                        if let Ok(addr) = listener.local_addr() {
+                            eprintln!("check_listeners: listener local_addr={}", addr);
+                        }
+                        // Use listener's accept method (via clone) instead of raw libc::accept
+                        // This respects the non-blocking setting on the listener
                         let listener_clone = listener.try_clone();
                         drop(table);
-                        if let Ok(mut listener_clone) = listener_clone {
-                            // Set to blocking for accept (works better on gVisor)
-                            let _ = listener_clone.set_nonblocking(false);
-                            loop {
-                                match listener_clone.accept() {
-                                    Ok((stream, _addr)) => {
-                                        // Set stream to NON-blocking for async reads
-                                        let _ = stream.set_nonblocking(true);
-                                        let mut table = fd_table().lock().unwrap();
-                                        let fd = table.insert_stream(stream);
-                                        unsafe {
-                                            std::ptr::write(out_ptr, reg.fd);
-                                            std::ptr::write(out_ptr.add(1), fd);
-                                        }
-                                        eprintln!("check_listeners: accepted new connection, listener_fd={}, stream_fd={}", reg.fd, fd);
-                                        reg.accept_completed = true;
-                                        // DON'T clear reg.out_ptr here - naso_check_accept_completion will clear it after reading
-                                        break; // Only accept one per poll cycle
+                        if let Ok(listener_clone) = listener_clone {
+                            match listener_clone.accept() {
+                                Ok((stream, _addr)) => {
+                                    // Set client socket to non-blocking for async reads
+                                    let _ = stream.set_nonblocking(true);
+                                    let mut table = fd_table().lock().unwrap();
+                                    let fd = table.insert_stream(stream);
+                                    unsafe {
+                                        std::ptr::write(out_ptr, reg.fd);
+                                        std::ptr::write(out_ptr.add(1), fd as u64);
                                     }
-                                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                                        // No more connections waiting
-                                        break;
-                                    }
-                                    Err(e) => {
-                                        eprintln!("check_listeners: accept error: {:?}", e);
-                                        break;
+                                    eprintln!("check_listeners: accepted new connection, listener_fd={}, stream_fd={}", reg.fd, fd);
+                                    reg.accept_completed = true;
+                                }
+                                Err(e) => {
+                                    if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::Interrupted {
+                                        eprintln!("check_listeners: WouldBlock on listener_fd={}", reg.fd);
+                                    } else {
+                                        eprintln!("check_listeners: accept error on listener_fd={}: {:?}", reg.fd, e);
                                     }
                                 }
                             }
+                        } else {
+                            eprintln!("check_listeners: failed to clone listener_fd={}", reg.fd);
                         }
                     } else {
+                        eprintln!("check_listeners: listener_fd={} NOT in fd_table", reg.fd);
                         drop(table);
                     }
                 }
@@ -1721,20 +1775,15 @@ impl AsyncPoll {
         }
     }
 
-    fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result<i32> {
-        let result = self.poll.poll(&mut self.events, timeout);
-        match result {
-            Ok(_) => {
-                let count = self.events.iter().count() as i32;
-                if count > 0 {
-                    eprintln!(">>> poll_once: got {} events", count);
-                } else {
-                    eprintln!(">>> poll_once: returned Ok(0) - no events");
-                }
+fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result<i32> {
+    let result = self.poll.poll(&mut self.events, timeout);
+    match result {
+        Ok(_) => {
+            let count = self.events.iter().count() as i32;
                 
-                // gVisor: mio doesn't generate events for listeners, so check all listeners directly
-                // using non-blocking accept. Do this BEFORE processing mio events.
-                self.check_listeners_for_accept();
+            // gVisor: mio doesn't generate events for listeners, so check all listeners directly
+            // using non-blocking accept. Do this BEFORE processing mio events.
+            self.check_listeners_for_accept();
                 
                 for event in &self.events {
                     let token = event.token();
@@ -1784,7 +1833,6 @@ impl AsyncPoll {
                             // Also set read_completed flag for polling model
                             if event.is_readable() {
                                 reg.read_completed = true;
-                                eprintln!("poll_once: fd={} readable, read_completed=true", reg.fd);
                                 // Actually do the read into user buffer using the mio source
                                 if reg.read_buf_ptr != 0 && reg.read_buf_len > 0 {
                                     if let Some(MioSource::Stream(ref mut source)) = reg.source {
@@ -1793,36 +1841,20 @@ impl AsyncPoll {
                                             Ok(n) => {
                                                 if n > 0 {
                                                     reg.bytes_read = n;
-                                                    eprintln!("poll_once: read {} bytes into user buffer for fd={}", n, reg.fd);
                                                 } else {
                                                     // Connection closed
                                                     reg.bytes_read = 0;
-                                                    eprintln!("poll_once: fd={} connection closed (read 0 bytes)", reg.fd);
                                                 }
                                             }
                                             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                                                 // No data available yet
-                                                eprintln!("poll_once: fd={} WouldBlock", reg.fd);
                                             }
                                             Err(e) => {
                                                 // Other error
-                                                eprintln!("poll_once: fd={} error: {:?}", reg.fd, e);
                                             }
                                         }
                                     }
                                 }
-                            }
-                            if event.is_writable() {
-                                eprintln!("poll_once: fd={} writable", reg.fd);
-                            }
-                            if event.is_error() {
-                                eprintln!("poll_once: fd={} error event", reg.fd);
-                            }
-                            if event.is_read_closed() {
-                                eprintln!("poll_once: fd={} read closed", reg.fd);
-                            }
-                            if event.is_write_closed() {
-                                eprintln!("poll_once: fd={} write closed", reg.fd);
                             }
                             if event.is_writable() && reg.write_callback != 0 {
                                 let callback: extern "C" fn(*mut u8) = unsafe { std::mem::transmute(reg.write_callback) };
@@ -1841,6 +1873,20 @@ impl AsyncPoll {
                                                 if n > 0 {
                                                     reg.bytes_written = n;
                                                     eprintln!("poll_once: wrote {} bytes from user buffer for fd={}", n, reg.fd);
+                                                    // Advance buffer pointer for partial writes
+                                                    reg.write_buf_ptr = reg.write_buf_ptr + n;
+                                                    reg.write_buf_len -= n;
+                                                    if reg.write_buf_len == 0 {
+                                                        reg.write_completed = true;
+                                                    } else {
+                                                        // More data to write, need another WRITABLE event
+                                                        reg.write_completed = false;
+                                                        // Re-register interest to include WRITABLE
+                                                        reg.interest = Interest::READABLE | Interest::WRITABLE;
+                                                        if let Some(MioSource::Stream(ref mut source)) = reg.source {
+                                                            let _ = self.poll.registry().reregister(source, token, reg.interest);
+                                                        }
+                                                    }
                                                 }
                                             }
                                             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -1886,47 +1932,70 @@ impl AsyncPoll {
     }
 
     fn check_streams_for_read(&mut self) {
-        eprintln!("check_streams_for_read: START");
         // Collect stream tokens first to avoid borrow issues
         let stream_tokens: Vec<Token> = self.registrations
             .iter()
             .filter(|(_, reg)| !reg.is_listener && reg.read_buf_ptr != 0 && reg.read_buf_len > 0 && !reg.read_completed)
             .map(|(token, _)| *token)
             .collect();
-        eprintln!("check_streams_for_read: found {} streams to check", stream_tokens.len());
         
         for token in stream_tokens {
             if let Some(reg) = self.registrations.get_mut(&token) {
                 if !reg.is_listener && reg.read_buf_ptr != 0 && reg.read_buf_len > 0 && !reg.read_completed {
-                    // Use blocking read to avoid EOF on gVisor (mimics sync version behavior)
-                    let mut table = fd_table().lock().unwrap();
-                    if let Some(stream_arc) = table.streams.get(&reg.fd) {
-                        let stream_arc = stream_arc.clone();
-                        drop(table);
-                        let mut stream = stream_arc.lock().unwrap();
-                        let _ = stream.set_nonblocking(false);  // Blocking read
+                    // Use non-blocking read via mio source
+                    if let Some(MioSource::Stream(ref mut source)) = reg.source {
                         let buf_slice = unsafe { std::slice::from_raw_parts_mut(reg.read_buf_ptr as *mut u8, reg.read_buf_len) };
-                        match stream.read(buf_slice) {
+                        match source.read(buf_slice) {
                             Ok(n) => {
-                                let _ = stream.set_nonblocking(true);  // Back to non-blocking
                                 if n > 0 {
                                     reg.bytes_read = n;
                                     reg.read_completed = true;
                                     eprintln!("check_streams: read {} bytes into user buffer for fd={}", n, reg.fd);
                                 } else {
-                                    // Connection closed
+                                    // Connection closed (EOF)
                                     reg.bytes_read = 0;
                                     reg.read_completed = true;
                                     eprintln!("check_streams: fd={} connection closed (read 0 bytes)", reg.fd);
                                 }
                             }
+                            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                                // No data available yet - this is expected for async
+                                eprintln!("check_streams: fd={} WouldBlock", reg.fd);
+                            }
                             Err(e) => {
-                                let _ = stream.set_nonblocking(true);
+                                // Other error
+                                reg.bytes_read = 0;
+                                reg.read_completed = true;
                                 eprintln!("check_streams: fd={} read error: {:?}", reg.fd, e);
                             }
                         }
                     } else {
-                        drop(table);
+                        // No mio source registered - try to create one or fall back to blocking
+                        let mut table = fd_table().lock().unwrap();
+                        if let Some(stream_arc) = table.streams.get(&reg.fd) {
+                            let stream_arc = stream_arc.clone();
+                            drop(table);
+                            let mut stream = stream_arc.lock().unwrap();
+                            let _ = stream.set_nonblocking(false);  // Blocking read fallback
+                            let buf_slice = unsafe { std::slice::from_raw_parts_mut(reg.read_buf_ptr as *mut u8, reg.read_buf_len) };
+                            match stream.read(buf_slice) {
+                                Ok(n) => {
+                                    let _ = stream.set_nonblocking(true);
+                                    if n > 0 {
+                                        reg.bytes_read = n;
+                                        reg.read_completed = true;
+                                    } else {
+                                        reg.bytes_read = 0;
+                                        reg.read_completed = true;
+                                    }
+                                }
+                                Err(e) => {
+                                    let _ = stream.set_nonblocking(true);
+                                }
+                            }
+                        } else {
+                            drop(table);
+                        }
                     }
                 }
             }
@@ -1934,42 +2003,68 @@ impl AsyncPoll {
     }
 
     fn check_streams_for_write(&mut self) {
-        eprintln!("check_streams_for_write: START");
         // Collect stream tokens first to avoid borrow issues
         let stream_tokens: Vec<Token> = self.registrations
             .iter()
             .filter(|(_, reg)| !reg.is_listener && reg.write_buf_ptr != 0 && reg.write_buf_len > 0 && !reg.write_completed)
             .map(|(token, _)| *token)
             .collect();
-        eprintln!("check_streams_for_write: found {} streams to check", stream_tokens.len());
         
         for token in stream_tokens {
             if let Some(reg) = self.registrations.get_mut(&token) {
                 if !reg.is_listener && reg.write_buf_ptr != 0 && reg.write_buf_len > 0 && !reg.write_completed {
-                    // Use blocking write to ensure completion
-                    let mut table = fd_table().lock().unwrap();
-                    if let Some(stream_arc) = table.streams.get(&reg.fd) {
-                        let stream_arc = stream_arc.clone();
-                        drop(table);
-                        let mut stream = stream_arc.lock().unwrap();
-                        let _ = stream.set_nonblocking(false);  // Blocking write
+                    // Use non-blocking write via mio source
+                    if let Some(MioSource::Stream(ref mut source)) = reg.source {
                         let buf_slice = unsafe { std::slice::from_raw_parts(reg.write_buf_ptr as *const u8, reg.write_buf_len) };
-                        match stream.write(buf_slice) {
+                        match source.write(buf_slice) {
                             Ok(n) => {
-                                let _ = stream.set_nonblocking(true);  // Back to non-blocking
                                 if n > 0 {
                                     reg.bytes_written = n;
-                                    reg.write_completed = true;
-                                    eprintln!("check_streams: wrote {} bytes from user buffer for fd={}", n, reg.fd);
+                                    // Advance buffer pointer for partial writes
+                                    reg.write_buf_ptr = reg.write_buf_ptr + n;
+                                    reg.write_buf_len -= n;
+                                    if reg.write_buf_len == 0 {
+                                        reg.write_completed = true;
+                                    } else {
+                                        // More data to write, need another WRITABLE event
+                                        reg.write_completed = false;
+                                        // Re-register interest to include WRITABLE
+                                        reg.interest = Interest::READABLE | Interest::WRITABLE;
+                                        if let Some(MioSource::Stream(ref mut source)) = reg.source {
+                                            let _ = self.poll.registry().reregister(source, token, reg.interest);
+                                        }
+                                    }
                                 }
                             }
+                            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                                // Would block - this is expected for async
+                            }
                             Err(e) => {
-                                let _ = stream.set_nonblocking(true);
-                                eprintln!("check_streams: fd={} write error: {:?}", reg.fd, e);
+                                // Other error
                             }
                         }
                     } else {
-                        drop(table);
+                        // No mio source registered - fall back to blocking write
+                        let mut table = fd_table().lock().unwrap();
+                        if let Some(stream_arc) = table.streams.get(&reg.fd) {
+                            let stream_arc = stream_arc.clone();
+                            drop(table);
+                            let mut stream = stream_arc.lock().unwrap();
+                            let _ = stream.set_nonblocking(false);  // Blocking write fallback
+                            let buf_slice = unsafe { std::slice::from_raw_parts(reg.write_buf_ptr as *const u8, reg.write_buf_len) };
+                            match stream.write(buf_slice) {
+                                Ok(n) => {
+                                    let _ = stream.set_nonblocking(true);
+                                    if n > 0 {
+                                        reg.bytes_written = n;
+                                        reg.write_completed = true;
+                                    }
+                                }
+                                Err(e) => {
+                                    let _ = stream.set_nonblocking(true);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1986,29 +2081,11 @@ fn async_poll() -> &'static Mutex<AsyncPoll> {
 /// Register a listener for async accept
 #[unsafe(no_mangle)]
 pub extern "C" fn naso_poll_add_listener(listener_fd: u64, out_ptr: *mut u64, callback: *const u8) -> u64 {
-    // File-based logging to ensure it survives optimization
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/naso_debug.log") {
-        use std::io::Write;
-        let _ = writeln!(f, "NASO_POLL_ADD_LISTENER: listener_fd={}, out_ptr={:?}, callback={:?}", listener_fd, out_ptr, callback);
-    }
-    eprintln!("naso_poll_add_listener: listener_fd={}, out_ptr={:?}, callback={:?}", listener_fd, out_ptr, callback);
     ensure_default_async_backend();
     let mut poll = async_poll().lock().unwrap();
     match poll.register_listener(listener_fd, out_ptr, callback as usize) {
-        Ok(token) => {
-            eprintln!("naso_poll_add_listener: registered token={}", token.0);
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/naso_debug.log") {
-                use std::io::Write;
-                let _ = writeln!(f, "NASO_POLL_ADD_LISTENER: registered token={}", token.0);
-            }
-            token.0 as u64
-        },
+        Ok(token) => token.0 as u64,
         Err(e) => {
-            eprintln!("naso_poll_add_listener: error: {:?}", e);
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/naso_debug.log") {
-                use std::io::Write;
-                let _ = writeln!(f, "NASO_POLL_ADD_LISTENER: error: {:?}", e);
-            }
             0
         },
     }
@@ -2153,112 +2230,76 @@ pub extern "C" fn naso_tcp_accept_async(listener_fd: u64, out_ptr: *mut u64, out
     }
 }
 
-/// Async read - does blocking read directly (like sync version, reliable on gVisor)
+/// Async read - registers for READABLE, returns 1 (pending). Actual read happens in naso_yield/poll_once.
 #[unsafe(no_mangle)]
 pub extern "C" fn naso_read_async(fd: u64, buf_ptr: *mut u8, buf_len: usize,
                                   callback: *const u8, callback_len: usize) -> u64 {
-    eprintln!(">>> naso_read_async ENTRY: fd={}, buf_len={}", fd, buf_len);
     ensure_default_async_backend();
-    if buf_ptr.is_null() {
-        eprintln!(">>> naso_read_async: null buf_ptr, returning 0");
+    if buf_ptr.is_null() || buf_len == 0 {
         return 0;
     }
     
-    // Do blocking read directly (like sync version)
+    // Verify stream exists
     let mut table = fd_table().lock().unwrap();
-    if let Some(stream_arc) = table.streams.get(&fd) {
-        let stream_arc = stream_arc.clone();
+    if !table.streams.contains_key(&fd) {
         drop(table);
-        let mut stream = stream_arc.lock().unwrap();
-        
-        // Blocking read
-        let _ = stream.set_nonblocking(false);
-        
-        let buf_slice = unsafe { std::slice::from_raw_parts_mut(buf_ptr, buf_len) };
-        match stream.read(buf_slice) {
-            Ok(n) => {
-                let _ = stream.set_nonblocking(true);
-                eprintln!(">>> naso_read_async: read {} bytes", n);
-                n as u64
-            }
-            Err(e) => {
-                let _ = stream.set_nonblocking(true);
-                eprintln!(">>> naso_read_async: read error: {:?}", e);
-                0
-            }
-        }
-    } else {
-        drop(table);
-        eprintln!(">>> naso_read_async: stream not found for fd={}", fd);
-        0
+        return 0;
     }
+    drop(table);
+    
+    // Register with async poll for READABLE
+    let mut poll = async_poll().lock().unwrap();
+    let mut out_token = 0u64;
+    poll.register_stream_with_buffer(fd, Interest::READABLE, buf_ptr as usize, buf_len, callback as usize, &mut out_token);
+    
+    // Return 1 = pending (async operation started)
+    1
 }
 
-/// Async write - does blocking write directly (like sync version, reliable on gVisor)
+/// Async write - registers for WRITABLE, returns 1 (pending). Actual write happens in naso_yield/poll_once.
 #[unsafe(no_mangle)]
 pub extern "C" fn naso_write_async(fd: u64, buf_ptr: *const u8, buf_len: usize,
                                     callback: *const u8, callback_len: usize) -> u64 {
-    eprintln!(">>> naso_write_async ENTRY: fd={}, buf_len={}", fd, buf_len);
     ensure_default_async_backend();
-    if buf_ptr.is_null() {
-        eprintln!(">>> naso_write_async: null buf_ptr, returning 0");
+    if buf_ptr.is_null() || buf_len == 0 {
         return 0;
     }
     
-    // Do blocking write directly (like sync version)
+    // Verify stream exists
     let mut table = fd_table().lock().unwrap();
-    if let Some(stream_arc) = table.streams.get(&fd) {
-        let stream_arc = stream_arc.clone();
+    if !table.streams.contains_key(&fd) {
         drop(table);
-        let mut stream = stream_arc.lock().unwrap();
-        
-        // Blocking write
-        let _ = stream.set_nonblocking(false);
-        
-        let buf_slice = unsafe { std::slice::from_raw_parts(buf_ptr, buf_len) };
-        match stream.write(buf_slice) {
-            Ok(n) => {
-                let _ = stream.set_nonblocking(true);
-                eprintln!(">>> naso_write_async: wrote {} bytes", n);
-                n as u64
-            }
-            Err(e) => {
-                let _ = stream.set_nonblocking(true);
-                eprintln!(">>> naso_write_async: write error: {:?}", e);
-                0
-            }
-        }
-    } else {
-        drop(table);
-        eprintln!(">>> naso_write_async: stream not found for fd={}", fd);
-        0
+        return 0;
     }
+    drop(table);
+    
+    // Register with async poll for WRITABLE
+    let mut poll = async_poll().lock().unwrap();
+    let mut out_token = 0u64;
+    poll.register_stream_with_buffer(fd, Interest::WRITABLE, buf_ptr as usize, buf_len, callback as usize, &mut out_token);
+    
+    // Return 1 = pending (async operation started)
+    1
 }
 
 /// Check if async read has completed
 /// Returns bytes read if completed, 0 if still pending
 #[unsafe(no_mangle)]
 pub extern "C" fn naso_check_read_completion(fd: u64) -> u64 {
-    eprintln!(">>> naso_check_read_completion ENTRY: fd={}", fd);
     ensure_default_async_backend();
     let mut poll = async_poll().lock().unwrap();
     // Find registration for this fd
     for (_token, reg) in poll.registrations.iter_mut() {
-        eprintln!(">>> naso_check_read_completion: checking reg fd={}, is_listener={}, read_completed={}, bytes_read={}", reg.fd, reg.is_listener, reg.read_completed, reg.bytes_read);
         if reg.fd == fd && !reg.is_listener {
             if reg.read_completed {
-                eprintln!(">>> naso_check_read_completion: read_completed=true, returning bytes_read={}", reg.bytes_read);
                 let bytes = reg.bytes_read;
                 reg.read_completed = false; // Reset for next read
                 reg.bytes_read = 0;
                 return bytes as u64;
             }
-            // Not completed yet
-            eprintln!(">>> naso_check_read_completion: read_completed=false, returning 0");
             return 0;
         }
     }
-    eprintln!(">>> naso_check_read_completion: no registration found for fd={}, returning 0", fd);
     0
 }
 
@@ -2286,12 +2327,10 @@ pub extern "C" fn naso_check_write_completion(fd: u64) -> u64 {
 /// Returns 1 if completed, 0 if still pending
 #[unsafe(no_mangle)]
 pub extern "C" fn naso_check_accept_completion(fd: u64) -> u64 {
-    eprintln!(">>> naso_check_accept_completion ENTRY: fd={}", fd);
     ensure_default_async_backend();
     let mut poll = async_poll().lock().unwrap();
     // Find registration for this fd
     for (_token, reg) in poll.registrations.iter_mut() {
-        eprintln!(">>> naso_check_accept_completion: checking reg fd={}, is_listener={}, out_ptr={}", reg.fd, reg.is_listener, reg.out_ptr);
         if reg.fd == fd && reg.is_listener {
             // Check if background thread wrote to out_ptr
             if reg.out_ptr != 0 {
@@ -2300,17 +2339,13 @@ pub extern "C" fn naso_check_accept_completion(fd: u64) -> u64 {
                 let stream_fd = unsafe { std::ptr::read(out_ptr.add(1)) };
                 // Validate stream_fd is a reasonable FD (small integer, not a pointer)
                 if stream_fd != 0 && stream_fd < 10000 {
-                    eprintln!(">>> naso_check_accept_completion: out_ptr[1]={}, returning 1", stream_fd);
                     // Clear out_ptr so we don't return the same connection twice
                     reg.out_ptr = 0;
                     return 1;
-                } else if stream_fd != 0 {
-                    eprintln!(">>> naso_check_accept_completion: out_ptr[1]={} invalid (too large), ignoring", stream_fd);
                 }
             }
         }
     }
-    eprintln!(">>> naso_check_accept_completion: no completed accept found, returning 0");
     0
 }
 
@@ -2653,4 +2688,130 @@ mod test_accept_get_client {
         let result = naso_accept_get_client(out.as_ptr());
         assert_eq!(result, 5678);
     }
+}
+
+// ============================================================================
+// NEW ASYNC RUNTIME FFI (Completion-based, io_uring-style on epoll)
+// ============================================================================
+
+/// Initialize the new completion-based async runtime
+///
+/// Returns 1 on success, 0 on failure.
+/// This should be called once at startup before any other async operations.
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_async_init_new() -> u64 {
+    naso_async_runtime::naso_async_runtime_init_v2()
+}
+
+/// Submit an async read operation using the new runtime
+///
+/// Returns 1 if submitted (pending), 0 on failure.
+/// The completion result can be retrieved via naso_get_completion_result().
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_read_async_new(
+    fd: u64,
+    buf_ptr: *mut u8,
+    len: usize,
+    user_data: u64,
+) -> u64 {
+    naso_async_runtime::naso_read_async_v2(fd, buf_ptr, len, user_data)
+}
+
+/// Submit an async write operation using the new runtime
+///
+/// Returns 1 if submitted (pending), 0 on failure.
+/// The completion result can be retrieved via naso_get_completion_result().
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_write_async_new(
+    fd: u64,
+    buf_ptr: *const u8,
+    len: usize,
+    user_data: u64,
+) -> u64 {
+    naso_async_runtime::naso_write_async_v2(fd, buf_ptr, len, user_data)
+}
+
+/// Submit an async accept operation using the new runtime
+///
+/// Returns 1 if submitted (pending), 0 on failure.
+/// The new connection fd can be retrieved via naso_get_accept_fd().
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_accept_async_new(
+    listener_fd: u64,
+    user_data: u64,
+) -> u64 {
+    naso_async_runtime::naso_accept_async_v2(listener_fd, user_data)
+}
+
+/// Submit an async close operation using the new runtime
+///
+/// Returns 1 if submitted (pending), 0 on failure.
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_close_async_new(
+    fd: u64,
+    user_data: u64,
+) -> u64 {
+    naso_async_runtime::naso_close_async_v2(fd, user_data)
+}
+
+/// Yield to the new async runtime - process completions
+///
+/// This is the hot path - no mutex, just atomic ring buffer reads.
+/// Returns the number of completions processed.
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_yield_new() -> u64 {
+    naso_async_runtime::naso_yield_v2()
+}
+
+/// Get the result of the last completion for a given fd
+///
+/// Returns:
+/// - For read: bytes read (>=0), or -1 on error/EOF
+/// - For write: bytes written (>=0), or -1 on error
+/// - For accept: new fd (>0), or -1 on error
+/// - 0 if no completion available
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_get_completion_result_new(fd: u64) -> i64 {
+    naso_async_runtime::naso_get_completion_result_v2(fd)
+}
+
+/// Get the new fd from an accept completion
+///
+/// Returns the new stream fd, or 0 if no accept completion for this listener.
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_get_accept_fd_new(listener_fd: u64) -> u64 {
+    naso_async_runtime::naso_get_accept_fd_v2(listener_fd)
+}
+
+/// Check if a read completion is available for fd
+///
+/// Returns bytes read (>=0), or -1 if no completion.
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_check_read_completion_new(fd: u64) -> i64 {
+    naso_async_runtime::naso_check_read_completion_v2(fd)
+}
+
+/// Check if a write completion is available for fd
+///
+/// Returns bytes written (>=0), or -1 if no completion.
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_check_write_completion_new(fd: u64) -> i64 {
+    naso_async_runtime::naso_check_write_completion_v2(fd)
+}
+
+/// Check if an accept completion is available for listener fd
+///
+/// Returns new stream fd (>0), or 0 if no completion.
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_check_accept_completion_new(listener_fd: u64) -> u64 {
+    naso_async_runtime::naso_check_accept_completion_v2(listener_fd)
+}
+
+/// Start a dedicated accept thread for a listener (gVisor-compatible)
+///
+/// This bypasses gVisor's epoll listener bug by using blocking accept in a separate thread.
+/// Returns 1 on success, 0 on failure.
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_start_accept_thread_new(listener_fd: u64) -> u64 {
+    naso_async_runtime::naso_start_accept_thread(listener_fd)
 }

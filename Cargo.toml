@@ -19,13 +19,22 @@ members = [
     "crates/naso-web-framework",
     "crates/naso-ml-framework",
     "crates/naso-embedded-framework",
+    "crates/naso-dpdk",
+    "crates/naso-xdp",
+    "crates/naso-arena",
+    "crates/naso-gc",
+    "crates/naso-simd",
+    "crates/naso-http",
     "bench_runner",
+    "bench_rust",
+    "bench_tokio",
     "tck",
+    "crates/naso-async-runtime",
 ]
 
 [workspace.package]
 version = "0.1.0"
-edition = "2024"
+edition = "2021"
 rust-version = "1.98"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/naso-lang/naso"
@@ -49,6 +58,7 @@ clap = { version = "4.5" }
 colored = { version = "2.0" }
 url = { version = "2.4" }
 naso-gates = { path = "crates/naso-gates" }
+naso-ffi = { path = "crates/naso-ffi" }
 toml = { version = "0.8" }
 chrono = { version = "0.4", features = ["serde"] }
 

@@ -23,8 +23,9 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use std::hash::{Hash, Hasher};
 use std::collections::hash_map::DefaultHasher;
-use std::io::Read;
+use std::io::{Read, Write};
 use socket2::{Domain, Protocol, Socket, Type};
+use libc;
 use crate::ResourceID;
 
 // ============================================================================
@@ -42,8 +43,8 @@ pub struct ShardedFdTable {
 
 /// Individual shard of the FD table
 pub struct FdTableShard {
-    listeners: HashMap<u64, TcpListener>,
-    streams: HashMap<u64, std::net::TcpStream>,
+    pub listeners: HashMap<u64, TcpListener>,
+    pub streams: HashMap<u64, std::net::TcpStream>,
     next_fd: u64,
 }
 
@@ -99,6 +100,11 @@ impl ShardedFdTable {
         let shard = self.shards[shard_index].lock().unwrap();
         shard.listeners.get(&fd).map(|l| l.try_clone().unwrap_or_else(|_| panic!("Failed to clone listener")))
     }
+
+    /// Get shard mutex for direct access (for accept loop)
+    pub fn get_shard(&self, shard_index: usize) -> &Mutex<FdTableShard> {
+        &self.shards[shard_index]
+    }
 }
 
 impl FdTableShard {
@@ -131,7 +137,8 @@ impl FdTableShard {
 
 static GLOBAL_SHARDED_FD_TABLE: OnceLock<ShardedFdTable> = OnceLock::new();
 
-fn global_sharded_fd_table() -> &'static ShardedFdTable {
+/// Get global sharded FD table (for external access)
+pub fn global_sharded_fd_table() -> &'static ShardedFdTable {
     GLOBAL_SHARDED_FD_TABLE.get_or_init(|| ShardedFdTable::new())
 }
 
@@ -481,5 +488,138 @@ pub extern "C" fn naso_tcp_accept_legacy(listener_fd: u64, out: *mut u64) -> u64
             eprintln!("naso_tcp_accept_legacy: clone error: {:?}", e);
             0
         }
+    }
+}
+
+/// Non-blocking accept for gVisor compatibility
+/// Sets listener to non-blocking and retries with sleep
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_tcp_accept_nonblocking(listener_fd: u64, out: *mut u64) -> u64 {
+    eprintln!("naso_tcp_accept_nonblocking: called for listener_fd={}", listener_fd);
+    if out.is_null() {
+        eprintln!("naso_tcp_accept_nonblocking: null out, returning 0");
+        return 0;
+    }
+
+    let table = global_sharded_fd_table();
+    let shard_index = table.get_shard_index(listener_fd);
+    eprintln!("naso_tcp_accept_nonblocking: shard_index={}", shard_index);
+    let mut shard = table.shards[shard_index].lock().unwrap();
+    eprintln!("naso_tcp_accept_nonblocking: got shard lock");
+    let Some(listener) = shard.listeners.get(&listener_fd) else {
+        eprintln!("naso_tcp_accept_nonblocking: Listener {} not found", listener_fd);
+        return 0;
+    };
+    eprintln!("naso_tcp_accept_nonblocking: got listener");
+
+    // Try to clone and set non-blocking
+    match listener.try_clone() {
+        Ok(listener_clone) => {
+            eprintln!("naso_tcp_accept_nonblocking: cloned listener");
+            // Set to non-blocking for gVisor compatibility
+            let _ = listener_clone.set_nonblocking(true);
+            eprintln!("naso_tcp_accept_nonblocking: set non-blocking");
+            
+            // Try accept in a loop with short sleeps (gVisor needs this)
+            for attempt in 0..10 {
+                eprintln!("naso_tcp_accept_nonblocking: attempt {}", attempt);
+                match listener_clone.accept() {
+                    Ok((stream, _addr)) => {
+                        eprintln!("naso_tcp_accept_nonblocking: accept succeeded");
+                        // Keep stream in blocking mode for read/write
+                        let _ = stream.set_nonblocking(false);
+                        let stream_fd = table.insert_stream(stream);
+                        
+                        unsafe {
+                            std::ptr::write(out, listener_fd);
+                            std::ptr::write(out.add(1), stream_fd);
+                        }
+                        
+                        eprintln!("naso_tcp_accept_nonblocking: accept success listener={}, stream={}", listener_fd, stream_fd);
+                        return 1;
+                    }
+                    Err(e) => {
+                        let errno = e.raw_os_error().unwrap_or(0);
+                        eprintln!("naso_tcp_accept_nonblocking: accept error errno={}", errno);
+                        if errno == libc::EAGAIN || errno == libc::EWOULDBLOCK {
+                            // No connection pending, sleep briefly and retry
+                            std::thread::sleep(std::time::Duration::from_millis(1));
+                            continue;
+                        }
+                        if errno == libc::EINTR {
+                            continue;
+                        }
+                        // Other error
+                        eprintln!("naso_tcp_accept_nonblocking: accept error: {:?}", e);
+                        return 0;
+                    }
+                }
+            }
+            // No connection after retries
+            eprintln!("naso_tcp_accept_nonblocking: no connection after retries");
+            0
+        }
+        Err(e) => {
+            eprintln!("naso_tcp_accept_nonblocking: clone error: {:?}", e);
+            0
+        }
+    }
+}
+
+// ============================================================================
+// SHARDED READ/WRITE/CLOSE FUNCTIONS
+// ============================================================================
+
+/// Read from stream in sharded FD table
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_read_sharded(fd: u64, buf: *mut u8, max_len: usize) -> usize {
+    if buf.is_null() || max_len == 0 {
+        return 0;
+    }
+    let table = global_sharded_fd_table();
+    let shard_index = table.get_shard_index(fd);
+    let mut shard = table.shards[shard_index].lock().unwrap();
+    let Some(stream) = shard.streams.get_mut(&fd) else {
+        return 0;
+    };
+    let buf_slice = unsafe { std::slice::from_raw_parts_mut(buf, max_len) };
+    match std::io::Read::read(stream, buf_slice) {
+        Ok(n) => n,
+        Err(_) => 0,
+    }
+}
+
+/// Write to stream in sharded FD table
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_write_sharded(fd: u64, buf: *const u8, len: usize) -> usize {
+    if buf.is_null() || len == 0 {
+        return 0;
+    }
+    let table = global_sharded_fd_table();
+    let shard_index = table.get_shard_index(fd);
+    let mut shard = table.shards[shard_index].lock().unwrap();
+    let Some(stream) = shard.streams.get_mut(&fd) else {
+        return 0;
+    };
+    let buf_slice = unsafe { std::slice::from_raw_parts(buf, len) };
+    match std::io::Write::write_all(stream, buf_slice) {
+        Ok(_) => {
+            let _ = stream.flush();
+            len
+        }
+        Err(_) => 0,
+    }
+}
+
+/// Close stream in sharded FD table
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_close_sharded(fd: u64) -> u64 {
+    let table = global_sharded_fd_table();
+    let shard_index = table.get_shard_index(fd);
+    let mut shard = table.shards[shard_index].lock().unwrap();
+    if shard.streams.remove(&fd).is_some() {
+        1
+    } else {
+        0
     }
 }

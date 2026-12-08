@@ -19,7 +19,6 @@ members = [
     "crates/naso-web-framework",
     "crates/naso-ml-framework",
     "crates/naso-embedded-framework",
-    "crates/naso-dpdk",
     "crates/naso-xdp",
     "crates/naso-arena",
     "crates/naso-gc",

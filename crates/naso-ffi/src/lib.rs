@@ -1160,7 +1160,7 @@ mod async_runtime_ffi {
 
     #[unsafe(no_mangle)]
     pub extern "C" fn naso_runtime_new(worker_count: usize) -> *mut AsyncRuntimeHandle {
-        let config = RuntimeConfig::default()
+        let config = RuntimeConfig::new()
             .with_workers(worker_count)
             .with_stack_size(1024 * 1024) // 1MB stack
             .with_io_uring(false)
@@ -1259,94 +1259,7 @@ mod async_runtime_ffi {
     }
 }
 
-#[cfg(feature = "async-runtime-ffi")]
-pub use async_runtime_ffi::*;#[cfg(feature = "async-runtime-ffi")]
-#[cfg(feature = "async-runtime-ffi")]
-#[cfg(feature = "async-runtime-ffi")]
-mod async_task_channel_future_ffi {
-// ============================================================================
-// ASYNC TASK FFI
-// ============================================================================
 
-#[repr(C)]
-pub struct TaskHandle {
-    inner: *mut async_runtime::JoinHandle,
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_spawn(rt: *mut AsyncRuntimeHandle, task_fn: *const u8, task_len: usize) -> *mut TaskHandle {
-    if rt.is_null() || task_fn.is_null() {
-        return std::ptr::null_mut();
-    }
-    let handle = unsafe { &*rt };
-    let rt_box = unsafe { &*handle.inner };
-    
-    // In real implementation, we'd deserialize the function from bytes
-    // For now, create a dummy task
-    let join_handle = rt_box.spawn(async {});
-    
-    let handle = Box::into_raw(Box::new(TaskHandle { 
-        inner: Box::into_raw(Box::new(join_handle)) 
-    }));
-    handle
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_task_join(task: *mut TaskHandle) -> u64 {
-    if task.is_null() {
-        return 0;
-    }
-    let handle = unsafe { Box::from_raw(task) };
-    let join_handle = unsafe { Box::from_raw(handle.inner) };
-    join_handle.join();
-    1
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_task_cancel(task: *mut TaskHandle) -> u64 {
-    if task.is_null() {
-        return 0;
-    }
-    // JoinHandle doesn't have cancel, but we can try to drop it
-    // In a real impl, we'd need a different mechanism
-    1
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_task_free(task: *mut TaskHandle) {
-    if task.is_null() {
-        return;
-    }
-    let handle = unsafe { Box::from_raw(task) };
-    if !handle.inner.is_null() {
-        let _ = unsafe { Box::from_raw(handle.inner) };
-    }
-}
-
-/// Spawn a future on the global async runtime (simplified - uses global runtime)
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_spawn_future(future_ptr: *mut FutureHandle) -> u64 {
-    ensure_default_async_backend();
-    if future_ptr.is_null() {
-        return 0;
-    }
-    
-    // Use the global async runtime if available
-    let runtime_guard = async_runtime().lock().unwrap();
-    if let Some(ref rt) = *runtime_guard {
-        let handle = unsafe { &mut *future_ptr };
-        let future = unsafe { Box::from_raw(handle.inner) };
-        
-        // Spawn the future on the runtime - wrap to discard Vec<u8> output
-        let future_wrapped = async_runtime::FutureWrap::new(future);
-        let _join_handle = rt.spawn(future_wrapped);
-        1
-    } else {
-        0
-    }
-}
-
-}
 // ============================================================================
 // YIELD / AWAIT FFI
 // ============================================================================
@@ -2874,7 +2787,7 @@ mod naso_async_runtime_ffi {
     ///
     /// Returns the new stream fd (positive), 0 if not ready, negative on error.
     #[unsafe(no_mangle)]
-    pub extern "C" fn naso_check_accept_completion_new(listener_fd: u64) -> i64 {
+    pub extern "C" fn naso_check_accept_completion_new(listener_fd: u64) -> u64 {
         naso_check_accept_completion_v2(listener_fd)
     }
 

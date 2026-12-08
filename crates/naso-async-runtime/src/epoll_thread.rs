@@ -121,6 +121,13 @@ pub fn start_accept_thread(
     let shutdown_clone = shutdown.clone();
     let thread = std::thread::spawn(move || {
         eprintln!("[ACCEPT_THREAD] Started for listener fd={}", listener_fd);
+        
+        // Create TcpListener from raw fd and use its accept() method
+        // This is more reliable than raw libc::accept() on some platforms
+        let listener = unsafe { std::net::TcpListener::from_raw_fd(listener_fd as std::os::fd::RawFd) };
+        // Don't close the fd when listener is dropped - we don't own it
+        std::mem::forget(listener);
+        
         // Ensure listener is in blocking mode
         let flags = unsafe { fcntl(listener_fd as c_int, libc::F_GETFL) };
         eprintln!("[ACCEPT_THREAD] Listener fd={} current flags={}", listener_fd, flags);
@@ -133,42 +140,46 @@ pub fn start_accept_thread(
 
         eprintln!("[ACCEPT_THREAD] Entering accept loop for fd={}", listener_fd);
         while !shutdown_clone.load(Ordering::Acquire) {
-            // Blocking accept
-            let mut addr: sockaddr = unsafe { std::mem::zeroed() };
-            let mut addrlen: socklen_t = std::mem::size_of::<sockaddr>() as socklen_t;
-
+            // Blocking accept using TcpListener
+            let listener = unsafe { std::net::TcpListener::from_raw_fd(listener_fd as std::os::fd::RawFd) };
+            std::mem::forget(listener);
+            
             eprintln!("[ACCEPT_THREAD] Calling accept on fd={}", listener_fd);
-            let stream_fd = unsafe { accept(listener_fd as c_int, &mut addr, &mut addrlen) };
-            let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
-            eprintln!("[ACCEPT_THREAD] accept returned fd={}, errno={}", stream_fd, errno);
+            match listener.accept() {
+                Ok((stream, _addr)) => {
+                    let stream_fd = stream.as_raw_fd() as u64;
+                    eprintln!("[ACCEPT_THREAD] accept returned fd={}", stream_fd);
+                    let errno = 0;
+                    
+                    // Set new socket to non-blocking for epoll
+                    let stream_fd_i32 = stream_fd as c_int;
+                    unsafe { fcntl(stream_fd_i32, F_SETFL, O_NONBLOCK); }
+                    // Don't close the stream when TcpStream is dropped
+                    std::mem::forget(stream);
 
-            if stream_fd < 0 {
-                eprintln!("[ACCEPT_THREAD] accept failed: errno={}", errno);
-                if errno == libc::EINTR {
+                    // Post completion with new fd
+                    let completion = Completion {
+                        user_data: listener_fd,
+                        result: stream_fd as i32,
+                        flags: 1, // Accept completion
+                    };
+                    completions.push(completion);
+                }
+                Err(e) => {
+                    let errno = e.raw_os_error().unwrap_or(0);
+                    eprintln!("[ACCEPT_THREAD] accept failed: errno={}", errno);
+                    if errno == libc::EINTR {
+                        continue;
+                    }
+                    if errno == libc::EAGAIN || errno == libc::EWOULDBLOCK {
+                        // Should not happen with blocking socket, but handle anyway
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                        continue;
+                    }
+                    eprintln!("[ACCEPT_THREAD] accept failed permanently: errno={}", errno);
                     continue;
                 }
-                if errno == libc::EAGAIN || errno == libc::EWOULDBLOCK {
-                    // Should not happen with blocking socket, but handle anyway
-                    std::thread::sleep(std::time::Duration::from_millis(1));
-                    continue;
-                }
-                eprintln!("[ACCEPT_THREAD] accept failed permanently: errno={}", errno);
-                continue;
             }
-
-            eprintln!("[ACCEPT_THREAD] Accepted new connection fd={}", stream_fd);
-
-            // Set new socket to non-blocking for epoll
-            let stream_fd_i32 = stream_fd as c_int;
-            unsafe { fcntl(stream_fd_i32, F_SETFL, O_NONBLOCK); }
-
-            // Post completion with new fd
-            let completion = Completion {
-                user_data: listener_fd,
-                result: stream_fd as i32,
-                flags: 1, // Accept completion
-            };
-            completions.push(completion);
         }
         eprintln!("[ACCEPT_THREAD] Shutting down");
     });

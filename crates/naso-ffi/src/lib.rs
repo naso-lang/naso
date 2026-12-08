@@ -1133,78 +1133,134 @@ fn validate_websocket_frame(frame_bytes: &[u8]) -> bool {
 // ASYNC RUNTIME FFI
 // ============================================================================
 
-/// Global async runtime state
-static ASYNC_RUNTIME: OnceLock<Mutex<Option<async_runtime::Runtime>>> = OnceLock::new();
-
-/// Initialize the async runtime system
-fn async_runtime() -> &'static Mutex<Option<async_runtime::Runtime>> {
-    ASYNC_RUNTIME.get_or_init(|| Mutex::new(None))
-}
-
-/// Opaque runtime handle for FFI
-#[repr(C)]
-pub struct AsyncRuntimeHandle {
-    inner: *mut async_runtime::Runtime,
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_runtime_new(worker_count: usize) -> *mut AsyncRuntimeHandle {
-    use async_runtime::{Runtime, RuntimeConfig};
-    
-    let config = RuntimeConfig::new()
-        .with_workers(worker_count)
-        .with_stack_size(1024 * 1024) // 1MB stack
-        .with_io_uring(false)
-        .with_metrics(true)
-        .with_max_blocking_threads(512);
-    
-    match Runtime::new(config) {
-        Ok(rt) => {
-            let handle = Box::into_raw(Box::new(AsyncRuntimeHandle { 
-                inner: Box::into_raw(Box::new(rt)) 
-            }));
-            handle
-        }
-        Err(_) => std::ptr::null_mut(),
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_runtime_run(rt: *mut AsyncRuntimeHandle) -> u64 {
-    ensure_default_async_backend();
-    if rt.is_null() {
-        return 0;
-    }
-    // Runtime starts automatically when created - workers are spawned in Runtime::new
-    // This function just confirms the runtime is running
-    1
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_runtime_shutdown(rt: *mut AsyncRuntimeHandle) -> u64 {
-    if rt.is_null() {
-        return 0;
-    }
-    let handle = unsafe { &*rt };
-    let rt_box = unsafe { &*handle.inner };
-    // Set shutdown flag on the runtime inner
-    rt_box.inner.shutdown_flag.store(true, Ordering::Relaxed);
-    rt_box.inner.condvar.notify_all();
-    1
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_runtime_free(rt: *mut AsyncRuntimeHandle) {
-    if rt.is_null() {
-        return;
-    }
-    let handle = unsafe { Box::from_raw(rt) };
-    if !handle.inner.is_null() {
-        let _ = unsafe { Box::from_raw(handle.inner) };
-    }
-}
-
 // ============================================================================
+// ASYNC RUNTIME FFI (enabled with async-runtime-ffi feature)
+// ============================================================================
+
+#[cfg(feature = "async-runtime-ffi")]
+mod async_runtime_ffi {
+    use super::*;
+    use async_runtime::{Runtime, RuntimeConfig, RuntimeHandle, JoinHandle};
+    use std::sync::{Arc, Mutex, OnceLock};
+    use std::sync::atomic::Ordering;
+
+    /// Global async runtime state
+    static ASYNC_RUNTIME: OnceLock<Mutex<Option<Runtime>>> = OnceLock::new();
+
+    /// Initialize the async runtime system
+    fn async_runtime() -> &'static Mutex<Option<Runtime>> {
+        ASYNC_RUNTIME.get_or_init(|| Mutex::new(None))
+    }
+
+    /// Opaque runtime handle for FFI
+    #[repr(C)]
+    pub struct AsyncRuntimeHandle {
+        inner: *mut Runtime,
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_runtime_new(worker_count: usize) -> *mut AsyncRuntimeHandle {
+        let config = RuntimeConfig::new()
+            .with_workers(worker_count)
+            .with_stack_size(1024 * 1024) // 1MB stack
+            .with_io_uring(false)
+            .with_metrics(true)
+            .with_max_blocking_threads(512);
+
+        match Runtime::new(config) {
+            Ok(rt) => {
+                let handle = Box::into_raw(Box::new(AsyncRuntimeHandle {
+                    inner: Box::into_raw(Box::new(rt))
+                }));
+                handle
+            }
+            Err(_) => std::ptr::null_mut(),
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_runtime_run(rt: *mut AsyncRuntimeHandle) -> u64 {
+        if rt.is_null() {
+            return 0;
+        }
+        // Runtime starts automatically when created - workers are spawned in Runtime::new
+        // This function just confirms the runtime is running
+        1
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_runtime_shutdown(rt: *mut AsyncRuntimeHandle) -> u64 {
+        if rt.is_null() {
+            return 0;
+        }
+        let handle = unsafe { &*rt };
+        let rt_box = unsafe { &*handle.inner };
+        // Set shutdown flag on the runtime inner
+        rt_box.inner.shutdown_flag.store(true, Ordering::Relaxed);
+        rt_box.inner.condvar.notify_all();
+        1
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_runtime_free(rt: *mut AsyncRuntimeHandle) {
+        if rt.is_null() {
+            return;
+        }
+        let handle = unsafe { Box::from_raw(rt) };
+        if !handle.inner.is_null() {
+            let _ = unsafe { Box::from_raw(handle.inner) };
+        }
+    }
+
+    // ============================================================================
+    // ASYNC TASK FFI
+    // ============================================================================
+
+    #[repr(C)]
+    pub struct TaskHandle {
+        inner: *mut JoinHandle,
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_spawn(rt: *mut AsyncRuntimeHandle, task_fn: *const u8, task_len: usize) -> *mut TaskHandle {
+        if rt.is_null() || task_fn.is_null() {
+            return std::ptr::null_mut();
+        }
+        let handle = unsafe { &*rt };
+        let rt_box = unsafe { &*handle.inner };
+
+        // In real implementation, we'd deserialize the function from bytes
+        // For now, create a dummy task
+        let join_handle = rt_box.spawn(async {});
+
+        let handle = Box::into_raw(Box::new(TaskHandle {
+            inner: Box::into_raw(Box::new(join_handle))
+        }));
+        handle
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_task_join(task: *mut TaskHandle) -> u64 {
+        if task.is_null() {
+            return 0;
+        }
+        let handle = unsafe { Box::from_raw(task) };
+        let join_handle = unsafe { Box::from_raw(handle.inner) };
+        join_handle.join();
+        1
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_task_free(task: *mut TaskHandle) {
+        if task.is_null() {
+            return;
+        }
+        let _ = unsafe { Box::from_raw(task) };
+    }
+}
+
+#[cfg(feature = "async-runtime-ffi")]
+pub use async_runtime_ffi::*;// ============================================================================
 // ASYNC TASK FFI
 // ============================================================================
 
@@ -2693,125 +2749,132 @@ mod test_accept_get_client {
 // ============================================================================
 // NEW ASYNC RUNTIME FFI (Completion-based, io_uring-style on epoll)
 // ============================================================================
+// NEW COMPLETION-BASED ASYNC RUNTIME FFI (enabled with async-runtime-ffi feature)
+// ============================================================================
 
-/// Initialize the new completion-based async runtime
-///
-/// Returns 1 on success, 0 on failure.
-/// This should be called once at startup before any other async operations.
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_async_init_new() -> u64 {
-    naso_async_runtime::naso_async_runtime_init_v2()
+#[cfg(feature = "async-runtime-ffi")]
+mod naso_async_runtime_ffi {
+    use super::*;
+    use naso_async_runtime::*;
+
+    /// Initialize the new completion-based async runtime
+    ///
+    /// Returns 1 on success, 0 on failure.
+    /// This should be called once at startup before any other async operations.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_async_init_new() -> u64 {
+        naso_async_runtime_init_v2()
+    }
+
+    /// Submit an async read operation using the new runtime
+    ///
+    /// Returns 1 if submitted (pending), 0 on failure.
+    /// The completion result can be retrieved via naso_get_completion_result().
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_read_async_new(
+        fd: u64,
+        buf_ptr: *mut u8,
+        len: usize,
+        user_data: u64,
+    ) -> u64 {
+        naso_read_async_v2(fd, buf_ptr, len, user_data)
+    }
+
+    /// Submit an async write operation using the new runtime
+    ///
+    /// Returns 1 if submitted (pending), 0 on failure.
+    /// The completion result can be retrieved via naso_get_completion_result().
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_write_async_new(
+        fd: u64,
+        buf_ptr: *const u8,
+        len: usize,
+        user_data: u64,
+    ) -> u64 {
+        naso_write_async_v2(fd, buf_ptr, len, user_data)
+    }
+
+    /// Submit an async accept operation using the new runtime
+    ///
+    /// Returns 1 if submitted (pending), 0 on failure.
+    /// The new connection fd can be retrieved via naso_get_accept_fd().
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_accept_async_new(
+        listener_fd: u64,
+        user_data: u64,
+    ) -> u64 {
+        naso_accept_async_v2(listener_fd, user_data)
+    }
+
+    /// Submit an async close operation using the new runtime
+    ///
+    /// Returns 1 if submitted (pending), 0 on failure.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_close_async_new(
+        fd: u64,
+        user_data: u64,
+    ) -> u64 {
+        naso_close_async_v2(fd, user_data)
+    }
+
+    /// Yield to the new async runtime - process I/O completions
+    ///
+    /// This is the main event loop function. Call repeatedly to process completions.
+    /// Returns number of completions processed.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_yield_new() -> u64 {
+        naso_yield_v2()
+    }
+
+    /// Get the result of the last completion for a given fd
+    ///
+    /// Returns bytes read/written (positive), 0 if not ready, negative on error.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_get_completion_result_new(fd: u64) -> i64 {
+        naso_get_completion_result_v2(fd)
+    }
+
+    /// Get the new fd from an accept completion
+    ///
+    /// Returns the new stream fd, or 0 if not ready/error.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_get_accept_fd_new(listener_fd: u64) -> u64 {
+        naso_get_accept_fd_v2(listener_fd)
+    }
+
+    /// Check if a read completion is available for fd
+    ///
+    /// Returns bytes read (positive), 0 if not ready, negative on error.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_check_read_completion_new(fd: u64) -> i64 {
+        naso_check_read_completion_v2(fd)
+    }
+
+    /// Check if a write completion is available for fd
+    ///
+    /// Returns bytes written (positive), 0 if not ready, negative on error.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_check_write_completion_new(fd: u64) -> i64 {
+        naso_check_write_completion_v2(fd)
+    }
+
+    /// Check if an accept completion is available for listener_fd
+    ///
+    /// Returns the new stream fd (positive), 0 if not ready, negative on error.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_check_accept_completion_new(listener_fd: u64) -> i64 {
+        naso_check_accept_completion_v2(listener_fd)
+    }
+
+    /// Start a dedicated accept thread for a listener (gVisor-compatible)
+    ///
+    /// This bypasses gVisor's epoll listener bug by using blocking accept in a separate thread.
+    /// Returns 1 on success, 0 on failure.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_start_accept_thread_new(listener_fd: u64) -> u64 {
+        naso_start_accept_thread(listener_fd)
+    }
 }
 
-/// Submit an async read operation using the new runtime
-///
-/// Returns 1 if submitted (pending), 0 on failure.
-/// The completion result can be retrieved via naso_get_completion_result().
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_read_async_new(
-    fd: u64,
-    buf_ptr: *mut u8,
-    len: usize,
-    user_data: u64,
-) -> u64 {
-    naso_async_runtime::naso_read_async_v2(fd, buf_ptr, len, user_data)
-}
-
-/// Submit an async write operation using the new runtime
-///
-/// Returns 1 if submitted (pending), 0 on failure.
-/// The completion result can be retrieved via naso_get_completion_result().
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_write_async_new(
-    fd: u64,
-    buf_ptr: *const u8,
-    len: usize,
-    user_data: u64,
-) -> u64 {
-    naso_async_runtime::naso_write_async_v2(fd, buf_ptr, len, user_data)
-}
-
-/// Submit an async accept operation using the new runtime
-///
-/// Returns 1 if submitted (pending), 0 on failure.
-/// The new connection fd can be retrieved via naso_get_accept_fd().
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_accept_async_new(
-    listener_fd: u64,
-    user_data: u64,
-) -> u64 {
-    naso_async_runtime::naso_accept_async_v2(listener_fd, user_data)
-}
-
-/// Submit an async close operation using the new runtime
-///
-/// Returns 1 if submitted (pending), 0 on failure.
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_close_async_new(
-    fd: u64,
-    user_data: u64,
-) -> u64 {
-    naso_async_runtime::naso_close_async_v2(fd, user_data)
-}
-
-/// Yield to the new async runtime - process completions
-///
-/// This is the hot path - no mutex, just atomic ring buffer reads.
-/// Returns the number of completions processed.
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_yield_new() -> u64 {
-    naso_async_runtime::naso_yield_v2()
-}
-
-/// Get the result of the last completion for a given fd
-///
-/// Returns:
-/// - For read: bytes read (>=0), or -1 on error/EOF
-/// - For write: bytes written (>=0), or -1 on error
-/// - For accept: new fd (>0), or -1 on error
-/// - 0 if no completion available
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_get_completion_result_new(fd: u64) -> i64 {
-    naso_async_runtime::naso_get_completion_result_v2(fd)
-}
-
-/// Get the new fd from an accept completion
-///
-/// Returns the new stream fd, or 0 if no accept completion for this listener.
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_get_accept_fd_new(listener_fd: u64) -> u64 {
-    naso_async_runtime::naso_get_accept_fd_v2(listener_fd)
-}
-
-/// Check if a read completion is available for fd
-///
-/// Returns bytes read (>=0), or -1 if no completion.
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_check_read_completion_new(fd: u64) -> i64 {
-    naso_async_runtime::naso_check_read_completion_v2(fd)
-}
-
-/// Check if a write completion is available for fd
-///
-/// Returns bytes written (>=0), or -1 if no completion.
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_check_write_completion_new(fd: u64) -> i64 {
-    naso_async_runtime::naso_check_write_completion_v2(fd)
-}
-
-/// Check if an accept completion is available for listener fd
-///
-/// Returns new stream fd (>0), or 0 if no completion.
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_check_accept_completion_new(listener_fd: u64) -> u64 {
-    naso_async_runtime::naso_check_accept_completion_v2(listener_fd)
-}
-
-/// Start a dedicated accept thread for a listener (gVisor-compatible)
-///
-/// This bypasses gVisor's epoll listener bug by using blocking accept in a separate thread.
-/// Returns 1 on success, 0 on failure.
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_start_accept_thread_new(listener_fd: u64) -> u64 {
-    naso_async_runtime::naso_start_accept_thread(listener_fd)
-}
+#[cfg(feature = "async-runtime-ffi")]
+pub use naso_async_runtime_ffi::*;

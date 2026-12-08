@@ -19,15 +19,6 @@ members = [
     "crates/naso-web-framework",
     "crates/naso-ml-framework",
     "crates/naso-embedded-framework",
-    "crates/naso-xdp",
-    "crates/naso-arena",
-    "crates/naso-gc",
-    "crates/naso-simd",
-    "crates/naso-http",
-    "bench_runner",
-    "bench_rust",
-    "bench_tokio",
-    "tck",
     "crates/naso-async-runtime",
 ]
 

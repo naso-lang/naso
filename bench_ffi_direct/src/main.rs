@@ -5,7 +5,7 @@ use std::thread;
 
 fn main() {
     // Initialize the new completion-based async runtime
-    let _ = naso_async_init_new();
+    let _ = naso_async_runtime_init_v2();
     
     let addr = "0.0.0.0:8094";
     let bind_fd = naso_tcp_bind(addr.as_ptr(), addr.len());
@@ -19,7 +19,7 @@ fn main() {
     let http_response = b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nHello, World!";
 
     // Start a dedicated accept thread for the listener (gVisor-compatible)
-    let _ = naso_start_accept_thread_new(fd);
+    let _ = naso_start_accept_thread(fd);
 
     let running = Arc::new(AtomicBool::new(true));
     let mut handles = vec![];
@@ -37,7 +37,7 @@ fn main() {
         
         while running_worker.load(Ordering::Relaxed) {
             // Always yield to process I/O completions (this is the hot path!)
-            naso_yield_new();
+            naso_yield_v2();
             
             // Try to get a connection to process
             let client_fd = {
@@ -47,20 +47,20 @@ fn main() {
             
             if let Some(client_fd) = client_fd {
                 // Start async read
-                naso_read_async_new(client_fd, read_buf.as_mut_ptr(), 1024, client_fd as u64);
+                naso_read_async_v2(client_fd, read_buf.as_mut_ptr(), 1024, client_fd as u64);
                 
                 // Loop until read completes
                 loop {
-                    naso_yield_new();
-                    let bytes_read = naso_check_read_completion_new(client_fd);
+                    naso_yield_v2();
+                    let bytes_read = naso_check_read_completion_v2(client_fd);
                     if bytes_read > 0 {
                         // Start async write
-                        naso_write_async_new(client_fd, http_response.as_ptr() as *mut u8, http_response.len(), client_fd as u64);
+                        naso_write_async_v2(client_fd, http_response.as_ptr() as *mut u8, http_response.len(), client_fd as u64);
                         
                         // Loop until write completes
                         loop {
-                            naso_yield_new();
-                            let bytes_written = naso_check_write_completion_new(client_fd);
+                            naso_yield_v2();
+                            let bytes_written = naso_check_write_completion_v2(client_fd);
                             if bytes_written > 0 {
                                 break;
                             }
@@ -72,7 +72,7 @@ fn main() {
                     }
                     // bytes_read == 0 means not ready yet
                 }
-                naso_close_async_new(client_fd, 0);
+                naso_close_async_v2(client_fd, 0);
             }
         }
         println!("Worker {} stopped", worker_id);
@@ -85,8 +85,8 @@ fn main() {
     let accept_handle = thread::spawn(move || {
         println!("Accept thread started");
         while running_accept.load(Ordering::Relaxed) {
-            naso_yield_new();
-            let client_fd = naso_check_accept_completion_new(fd);
+            naso_yield_v2();
+            let client_fd = naso_check_accept_completion_v2(fd);
             if client_fd != 0 {
                 // Queue the connection for workers
                 let mut queue = conn_queue_accept.lock().unwrap();

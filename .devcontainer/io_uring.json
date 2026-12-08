@@ -6,6 +6,6 @@
     "ghcr.io/devcontainers/features/llvm:1": {"version": "17"}
   },
   "runArgs": ["--cap-add=SYS_ADMIN", "--security-opt", "seccomp=unconfined"],
-  "postCreateCommand": "cd /workspaces/naso && cargo build --release -p naso-ffi --features io-uring",
+  "postCreateCommand": "cd /workspaces/naso && cargo build --release -p naso-ffi --features io-uring && cargo build --release -p bench_ffi_direct --bin bench_sync2",
   "remoteUser": "vscode"
 }

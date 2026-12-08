@@ -1261,6 +1261,7 @@ mod async_runtime_ffi {
 
 #[cfg(feature = "async-runtime-ffi")]
 pub use async_runtime_ffi::*;#[cfg(feature = "async-runtime-ffi")]
+#[cfg(feature = "async-runtime-ffi")]
 // ============================================================================
 // ASYNC TASK FFI
 // ============================================================================

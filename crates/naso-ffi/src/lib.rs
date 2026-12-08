@@ -1262,6 +1262,8 @@ mod async_runtime_ffi {
 #[cfg(feature = "async-runtime-ffi")]
 pub use async_runtime_ffi::*;#[cfg(feature = "async-runtime-ffi")]
 #[cfg(feature = "async-runtime-ffi")]
+#[cfg(feature = "async-runtime-ffi")]
+mod async_task_channel_future_ffi {
 // ============================================================================
 // ASYNC TASK FFI
 // ============================================================================
@@ -1344,6 +1346,7 @@ pub extern "C" fn naso_spawn_future(future_ptr: *mut FutureHandle) -> u64 {
     }
 }
 
+}
 // ============================================================================
 // YIELD / AWAIT FFI
 // ============================================================================
@@ -1437,6 +1440,8 @@ pub extern "C" fn naso_future_free(fut: *mut FutureHandle) {
 }
 
 #[cfg(feature = "async-runtime-ffi")]
+#[cfg(feature = "async-runtime-ffi")]
+mod channel_ffi {
 // ============================================================================
 // CHANNEL FFI
 // ============================================================================
@@ -1488,7 +1493,8 @@ pub extern "C" fn naso_channel_free(channel: *mut std::ffi::c_void) {
     let _ = unsafe { Box::from_raw(channel as *mut ChannelHandle) };
 }
 
-// ============================================================================
+
+}// ============================================================================
 // ASYNC I/O FFI (using mio for epoll/kqueue)
 // ============================================================================
 

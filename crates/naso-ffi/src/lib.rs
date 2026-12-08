@@ -1144,23 +1144,23 @@ mod async_runtime_ffi {
     use std::sync::{Arc, Mutex, OnceLock};
     use std::sync::atomic::Ordering;
 
-    /// Global async runtime state
-    static ASYNC_RUNTIME: OnceLock<Mutex<Option<Runtime>>> = OnceLock::new();
+    /// Global async runtime state (stores RuntimeHandle)
+    static ASYNC_RUNTIME: OnceLock<Mutex<Option<RuntimeHandle>>> = OnceLock::new();
 
     /// Initialize the async runtime system
-    fn async_runtime() -> &'static Mutex<Option<Runtime>> {
+    fn async_runtime() -> &'static Mutex<Option<RuntimeHandle>> {
         ASYNC_RUNTIME.get_or_init(|| Mutex::new(None))
     }
 
     /// Opaque runtime handle for FFI
     #[repr(C)]
     pub struct AsyncRuntimeHandle {
-        inner: *mut Runtime,
+        inner: *mut RuntimeHandle,
     }
 
     #[unsafe(no_mangle)]
     pub extern "C" fn naso_runtime_new(worker_count: usize) -> *mut AsyncRuntimeHandle {
-        let config = RuntimeConfig::new()
+        let config = RuntimeConfig::default()
             .with_workers(worker_count)
             .with_stack_size(1024 * 1024) // 1MB stack
             .with_io_uring(false)
@@ -1169,10 +1169,10 @@ mod async_runtime_ffi {
 
         match Runtime::new(config) {
             Ok(rt) => {
-                let handle = Box::into_raw(Box::new(AsyncRuntimeHandle {
-                    inner: Box::into_raw(Box::new(rt))
-                }));
-                handle
+                let handle = RuntimeHandle::new(rt);
+                let boxed = Box::into_raw(Box::new(handle));
+                let ffi_handle = Box::into_raw(Box::new(AsyncRuntimeHandle { inner: boxed }));
+                ffi_handle
             }
             Err(_) => std::ptr::null_mut(),
         }
@@ -1184,7 +1184,6 @@ mod async_runtime_ffi {
             return 0;
         }
         // Runtime starts automatically when created - workers are spawned in Runtime::new
-        // This function just confirms the runtime is running
         1
     }
 
@@ -1193,11 +1192,9 @@ mod async_runtime_ffi {
         if rt.is_null() {
             return 0;
         }
-        let handle = unsafe { &*rt };
-        let rt_box = unsafe { &*handle.inner };
-        // Set shutdown flag on the runtime inner
-        rt_box.inner.shutdown_flag.store(true, Ordering::Relaxed);
-        rt_box.inner.condvar.notify_all();
+        let ffi_handle = unsafe { &*rt };
+        let handle = unsafe { &*ffi_handle.inner };
+        handle.shutdown();
         1
     }
 
@@ -1206,9 +1203,9 @@ mod async_runtime_ffi {
         if rt.is_null() {
             return;
         }
-        let handle = unsafe { Box::from_raw(rt) };
-        if !handle.inner.is_null() {
-            let _ = unsafe { Box::from_raw(handle.inner) };
+        let ffi_handle = unsafe { Box::from_raw(rt) };
+        if !ffi_handle.inner.is_null() {
+            let _ = unsafe { Box::from_raw(ffi_handle.inner) };
         }
     }
 
@@ -1226,17 +1223,17 @@ mod async_runtime_ffi {
         if rt.is_null() || task_fn.is_null() {
             return std::ptr::null_mut();
         }
-        let handle = unsafe { &*rt };
-        let rt_box = unsafe { &*handle.inner };
+        let ffi_handle = unsafe { &*rt };
+        let handle = unsafe { &*ffi_handle.inner };
 
         // In real implementation, we'd deserialize the function from bytes
         // For now, create a dummy task
-        let join_handle = rt_box.spawn(async {});
+        let join_handle = handle.spawn(async {});
 
-        let handle = Box::into_raw(Box::new(TaskHandle {
+        let task_handle = Box::into_raw(Box::new(TaskHandle {
             inner: Box::into_raw(Box::new(join_handle))
         }));
-        handle
+        task_handle
     }
 
     #[unsafe(no_mangle)]
@@ -1255,7 +1252,10 @@ mod async_runtime_ffi {
         if task.is_null() {
             return;
         }
-        let _ = unsafe { Box::from_raw(task) };
+        let handle = unsafe { Box::from_raw(task) };
+        if !handle.inner.is_null() {
+            let _ = unsafe { Box::from_raw(handle.inner) };
+        }
     }
 }
 

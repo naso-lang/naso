@@ -122,12 +122,6 @@ pub fn start_accept_thread(
     let thread = std::thread::spawn(move || {
         eprintln!("[ACCEPT_THREAD] Started for listener fd={}", listener_fd);
         
-        // Create TcpListener from raw fd and use its accept() method
-        // This is more reliable than raw libc::accept() on some platforms
-        let listener = unsafe { std::net::TcpListener::from_raw_fd(listener_fd as std::os::fd::RawFd) };
-        // Don't close the fd when listener is dropped - we don't own it
-        std::mem::forget(listener);
-        
         // Ensure listener is in blocking mode
         let flags = unsafe { fcntl(listener_fd as c_int, libc::F_GETFL) };
         eprintln!("[ACCEPT_THREAD] Listener fd={} current flags={}", listener_fd, flags);
@@ -141,12 +135,15 @@ pub fn start_accept_thread(
         eprintln!("[ACCEPT_THREAD] Entering accept loop for fd={}", listener_fd);
         while !shutdown_clone.load(Ordering::Acquire) {
             // Blocking accept using TcpListener
+            // Create a new TcpListener for each accept call to avoid move issues
             let listener = unsafe { std::net::TcpListener::from_raw_fd(listener_fd as std::os::fd::RawFd) };
-            std::mem::forget(listener);
             
             eprintln!("[ACCEPT_THREAD] Calling accept on fd={}", listener_fd);
             match listener.accept() {
                 Ok((stream, _addr)) => {
+                    // Don't close the listener fd when this TcpListener is dropped
+                    std::mem::forget(listener);
+                    
                     let stream_fd = stream.as_raw_fd() as u64;
                     eprintln!("[ACCEPT_THREAD] accept returned fd={}", stream_fd);
                     let errno = 0;
@@ -166,6 +163,9 @@ pub fn start_accept_thread(
                     completions.push(completion);
                 }
                 Err(e) => {
+                    // Don't close the listener fd when this TcpListener is dropped
+                    std::mem::forget(listener);
+                    
                     let errno = e.raw_os_error().unwrap_or(0);
                     eprintln!("[ACCEPT_THREAD] accept failed: errno={}", errno);
                     if errno == libc::EINTR {

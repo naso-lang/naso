@@ -13,7 +13,6 @@ path = "src/main_sync2.rs"
 
 [dependencies]
 naso-ffi = { path = "../crates/naso-ffi", features = ["io-uring", "naso-async-runtime-ffi"] }
-naso-async-runtime = { path = "../crates/naso-async-runtime" }
 async-runtime = { path = "../crates/async-runtime" }
 naso_std = { path = "../crates/stdlib" }
 ctrlc = "3.4"

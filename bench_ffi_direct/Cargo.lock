@@ -75,7 +75,6 @@ version = "0.1.0"
 dependencies = [
  "async-runtime",
  "ctrlc",
- "naso-async-runtime",
  "naso-ffi",
  "naso_std",
 ]
@@ -975,7 +974,6 @@ name = "naso-ffi"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "async-runtime",
  "base64 0.22.1",
  "httparse",
  "io-uring",

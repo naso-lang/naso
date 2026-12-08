@@ -6,13 +6,14 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/naso-lang/naso"
 
 [lib]
-crate-type = ["staticlib"]
+crate-type = ["rlib", "staticlib"]
 
 [dependencies]
 tokio = { version = "1.35", features = ["rt", "net", "io-util", "rt-multi-thread"] }
 thiserror = "2.0"
 anyhow = "1.0"
-async-runtime = { path = "../async-runtime" }
+async-runtime = { path = "../async-runtime", optional = true }
+naso-async-runtime = { path = "../naso-async-runtime", optional = true }
 mio = { version = "0.8", features = ["os-poll", "net", "os-ext"] }
 socket2 = { version = "0.5", features = ["all"] }
 io-uring = { version = "0.6", features = ["io_safety"], optional = true }
@@ -35,4 +36,5 @@ default-async-mio = []
 io-uring = ["dep:io-uring"]
 lockfree = ["crossbeam"]
 mimalloc = ["dep:mimalloc"]
+async-runtime-ffi = ["async-runtime", "naso-async-runtime"]
 

@@ -1137,7 +1137,7 @@ fn validate_websocket_frame(frame_bytes: &[u8]) -> bool {
 // ASYNC RUNTIME FFI (enabled with async-runtime-ffi feature)
 // ============================================================================
 
-#[cfg(feature = "naso-async-runtime-ffi")]
+#[cfg(feature = "async-runtime-ffi")]
 mod async_runtime_ffi {
     use super::*;
     use async_runtime::{Runtime, RuntimeConfig, RuntimeHandle, JoinHandle};
@@ -1292,7 +1292,7 @@ pub extern "C" fn naso_await(future_ptr: *mut u8) -> u64 {
     1
 }
 
-#[cfg(feature = "naso-async-runtime-ffi")]
+#[cfg(feature = "async-runtime-ffi")]
 mod future_ffi {
 // ============================================================================
 // FUTURE FFI
@@ -1354,11 +1354,7 @@ pub extern "C" fn naso_future_free(fut: *mut FutureHandle) {
     }
 }
 
-#[cfg(feature = "naso-async-runtime-ffi")]
-#[cfg(feature = "naso-async-runtime-ffi")]
-mod channel_ffi {
-
-}// ============================================================================
+// ============================================================================
 // CHANNEL FFI
 // ============================================================================
 

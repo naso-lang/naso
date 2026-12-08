@@ -133,12 +133,12 @@ pub fn start_accept_thread(
         eprintln!("[ACCEPT_THREAD] Listener fd={} new flags={}", listener_fd, flags);
 
         eprintln!("[ACCEPT_THREAD] Entering accept loop for fd={}", listener_fd);
+        
+        // Create TcpListener once and reuse for all accept calls
+        let listener = unsafe { std::net::TcpListener::from_raw_fd(listener_fd as std::os::fd::RawFd) };
+        std::mem::forget(listener);
+        
         while !shutdown_clone.load(Ordering::Acquire) {
-            // Blocking accept using TcpListener
-            // Create a new TcpListener for each accept call to avoid move issues
-            let listener = unsafe { std::net::TcpListener::from_raw_fd(listener_fd as std::os::fd::RawFd) };
-            
-            eprintln!("[ACCEPT_THREAD] Calling accept on fd={}", listener_fd);
             match listener.accept() {
                 Ok((stream, _addr)) => {
                     // Don't close the listener fd when this TcpListener is dropped

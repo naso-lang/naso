@@ -86,4 +86,4 @@ codegen-units = 1
 opt-level = "s"
 
 [patch.crates-io]
-mio = { version = "0.8", features = ["os-poll", "net", "os-ext"] }
+mio = { git = "https://github.com/tokio-rs/mio", rev = "0.8.10" }

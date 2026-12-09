@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Install LLVM
+      - name: Install LLVM and dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev liburing-dev
@@ -25,13 +25,9 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-      - name: Build Naso compiler
-        run: cargo build --release --bin naso --features llvm
-      - name: Build Naso FFI and bench_ffi_direct
+      - name: Build Naso FFI and bench_ffi_direct (no compiler needed)
         run: |
-          mkdir -p /tmp/cargo-target/release
-          cp target/release/naso /tmp/cargo-target/release/
-          cargo build --release -p naso-ffi -p bench_ffi_direct
+          cargo build --release -p naso-ffi -p bench_ffi_direct --features "io-uring naso-async-runtime-ffi"
       - name: Start Naso sync server (bench_sync2 on port 8096)
         run: |
           ./target/release/bench_sync2 > /tmp/naso.log 2>&1 &

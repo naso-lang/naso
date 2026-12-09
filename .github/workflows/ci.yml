@@ -9,7 +9,6 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  RUSTFLAGS: "-D unused-imports -D unused-must-use"
 
 jobs:
   # Lint and format check
@@ -19,6 +18,8 @@ jobs:
     strategy:
       matrix:
         toolchain: [stable]
+    env:
+      RUSTFLAGS: "-D warnings"
     steps:
       - uses: actions/checkout@v4
 

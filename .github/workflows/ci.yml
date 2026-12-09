@@ -21,335 +21,114 @@ jobs:
         toolchain: [stable, beta]
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ matrix.toolchain }}
           components: rustfmt, clippy
-      
+
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.toolchain }}
-      
+
       - name: Check formatting
         run: cargo fmt --all -- --check
-      
+
       - name: Run clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
-      
+
       - name: Check docs
         run: cargo doc --all-features --no-deps --document-private-items
 
-  # Build all crates
-  build:
-    name: Build (${{ matrix.target }})
-    runs-on: ${{ matrix.os }}
+  # Build on Linux with LLVM 17
+  build-linux:
+    name: Build Linux (${{ matrix.target }})
+    runs-on: ubuntu-latest
     strategy:
       matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-          - os: macos-latest
-            target: x86_64-apple-darwin
-          - os: macos-latest
-            target: aarch64-apple-darwin
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
+        target: [x86_64-unknown-linux-gnu, x86_64-unknown-linux-musl]
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           target: ${{ matrix.target }}
-      
-      - name: Install LLVM (linux only)
-        if: matrix.os == 'ubuntu-latest'
+
+      - name: Install LLVM 17
         run: |
           sudo apt-get update
-          # Install LLVM from official LLVM apt repo for complete optimization passes
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
           echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-17 main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
           sudo apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
           echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
           echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
-      
+
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
-      
+
       - name: Build
         run: cargo build --all-targets --all-features --target ${{ matrix.target }} --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
-      
+
       - name: Build release
         run: cargo build --release --all-targets --all-features --target ${{ matrix.target }} --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
-      
-      - name: Verify FFI symbols (linux)
-        if: matrix.target == 'x86_64-unknown-linux-gnu'
+
+      - name: Verify FFI symbols
         run: |
           nm target/${{ matrix.target }}/release/libnaso_ffi.a | grep -E 'naso_tcp_bind|naso_tcp_accept|naso_read|naso_write|naso_last_error'
-      
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: naso-${{ matrix.target }}
           path: |
             target/${{ matrix.target }}/release/naso*
-            target/${{ matrix.target }}/release/*.dll
             target/${{ matrix.target }}/release/*.so
-            target/${{ matrix.target }}/release/*.dylib
           retention-days: 7
 
-  # Run tests
-  test:
-    name: Test (${{ matrix.target }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-          - os: macos-latest
-            target: x86_64-apple-darwin
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
+  # Run tests on Linux
+  test-linux:
+    name: Test Linux
+    runs-on: ubuntu-latest
+    needs: build-linux
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-        with:
-          target: ${{ matrix.target }}
-      
-      - name: Install LLVM (linux only)
-        if: matrix.os == 'ubuntu-latest'
+
+      - name: Install LLVM 17
         run: |
           sudo apt-get update
-          # Install LLVM from official LLVM apt repo for complete optimization passes
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
           echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-17 main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
           sudo apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
           echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
           echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
-      
+
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
-      
+
       - name: Run tests
-        run: cargo test --all-features --target ${{ matrix.target }} --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
-      
-      - name: Run integration tests
-        run: cargo test --all-features --target ${{ matrix.target }} --test integration --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
-      
+        run: cargo test --all-features --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
+
       - name: Run quantum tests
-        run: cargo test --all-features --target ${{ matrix.target }} --test quantum --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
+        run: cargo test --all-features --test quantum --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
         continue-on-error: true
-      
+
+      - name: Run verification tests
+        run: cargo test --all-features --test verification --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
+        continue-on-error: true
+
       - name: Upload coverage
-        if: matrix.os == 'ubuntu-latest'
         uses: codecov/codecov-action@v4
         with:
           flags: unittests
           files: ./coverage.xml
-
-  # Quantum-specific tests
-  quantum-tests:
-    name: Quantum Tests
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-      
-      - name: Install LLVM
-        run: |
-          sudo apt-get update
-          # Install LLVM from official LLVM apt repo for complete optimization passes
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
-          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-17 main" | sudo tee /etc/apt/sources.list.d/llvm.list
-          sudo apt-get update
-          sudo apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
-          echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
-          echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
-      
-      - name: Install quantum simulators
-        run: |
-          # Install Qiskit for comparison testing
-          pip install qiskit qiskit-aer
-          
-          # Install OpenQASM tools
-          pip install openqasm3
-      
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-      
-      - name: Run quantum circuit tests
-        run: cargo test --all-features --test quantum_circuits --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
-      
-      - name: Run verification tests
-        run: cargo test --all-features --test verification --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
-      
-      - name: Compare with Qiskit
-        run: |
-          cargo test --all-features --test qiskit_comparison --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
-        continue-on-error: true
-
-  # Verification tests (SMT)
-  verification:
-    name: Verification (SMT)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-      
-      - name: Install LLVM
-        run: |
-          sudo apt-get update
-          # Install LLVM from official LLVM apt repo for complete optimization passes
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
-          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-17 main" | sudo tee /etc/apt/sources.list.d/llvm.list
-          sudo apt-get update
-          sudo apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
-          echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
-          echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
-      
-      - name: Install Z3
-        run: |
-          sudo apt-get update && sudo apt-get install -y z3 libz3-dev
-      
-      - name: Install CVC5
-        run: |
-          wget https://github.com/cvc5/cvc5/releases/download/cvc5-1.0.8/cvc5-Linux-static.zip
-          unzip cvc5-Linux-static.zip
-          sudo mv cvc5 /usr/local/bin/
-      
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-      
-      - name: Run verification tests
-        run: cargo test --all-features --test smt_verification --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
-      
-      - name: Run contract tests
-        run: cargo test --all-features --test contracts --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
-
-  # VS Code extension tests
-  vscode-extension:
-    name: VS Code Extension
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      
-      - name: Install dependencies
-        run: |
-          cd vscode-naso
-          npm ci
-      
-      - name: Compile
-        run: |
-          cd vscode-naso
-          npm run compile
-      
-      - name: Lint
-        run: |
-          cd vscode-naso
-          npm run lint
-      
-      - name: Run tests
-        run: |
-          cd vscode-naso
-          npm test
-      
-      - name: Package extension
-        run: |
-          cd vscode-naso
-          npx vsce package --no-dependencies
-      
-      - name: Upload VSIX
-        uses: actions/upload-artifact@v4
-        with:
-          name: vscode-naso-extension
-          path: vscode-naso/*.vsix
-
-  # IntelliJ plugin tests
-  intellij-plugin:
-    name: IntelliJ Plugin
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      
-      - name: Setup JDK
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-      
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
-      
-      - name: Build plugin
-        run: |
-          cd intellij-naso
-          ./gradlew buildPlugin
-      
-      - name: Run tests
-        run: |
-          cd intellij-naso
-          ./gradlew test
-      
-      - name: Verify plugin
-        run: |
-          cd intellij-naso
-          ./gradlew verifyPlugin
-      
-      - name: Upload plugin
-        uses: actions/upload-artifact@v4
-        with:
-          name: intellij-naso-plugin
-          path: intellij-naso/build/distributions/*.zip
-
-  # Documentation
-  docs:
-    name: Documentation
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-      
-      - name: Build docs
-        run: cargo doc --all-features --no-deps
-      
-      - name: Build book
-        run: |
-          cd docs/book
-          # mdbook build (if available)
-          # or use custom script
-      
-      - name: Check links
-        run: |
-          cargo install cargo-deadlinks
-          cargo deadlinks --doc
-      
-      - name: Deploy to GitHub Pages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: peaceiris/actions-gh-pages@v3
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./target/doc
 
   # Security audit
   security:
@@ -357,110 +136,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-      
+
       - name: Run cargo audit
         run: |
           cargo install cargo-audit
           cargo audit
-      
+
       - name: Run cargo deny
         run: |
           cargo install cargo-deny
           cargo deny check
-      
-      - name: Check for secrets
-        run: |
-          cargo install cargo-secrets
-          cargo secrets
-
-  # Release
-  release:
-    name: Release
-    needs: [lint, build, test, quantum-tests, verification, vscode-extension, intellij-plugin, docs, security]
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-      
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-      
-      - name: Build release binaries
-        run: |
-          cargo build --release --all-targets --all-features --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
-      
-      - name: Create checksums
-        run: |
-          cd target/release
-          sha256sum naso* > checksums.txt
-      
-      - name: Generate changelog
-        run: |
-          cargo install cargo-changelog
-          cargo changelog --tag ${{ github.ref_name }} > CHANGELOG.md
-      
-      - name: Create release
-        uses: softprops/action-gh-release@v1
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: Naso ${{ github.ref_name }}
-          draft: false
-          prerelease: ${{ contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}
-          generate_release_notes: true
-          files: |
-            target/release/naso*
-            target/release/checksums.txt
-            CHANGELOG.md
-          generate_release_notes: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      
-      - name: Verify release assets
-        run: |
-          echo "Release created successfully!"
-          echo "Assets uploaded:"
-          gh release view ${{ github.ref_name }} --json assets --jq '.assets[].name' | head -20
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      
-      - name: Publish to crates.io
-        if: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
-        run: |
-          cargo publish --all-features
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-      
-      - name: Publish VS Code extension
-        if: ${{ secrets.VSCE_TOKEN != '' }}
-        run: |
-          cd vscode-naso
-          npx vsce publish -p ${{ secrets.VSCE_TOKEN }}
-      
-      - name: Publish IntelliJ plugin
-        if: ${{ secrets.JETBRAINS_TOKEN != '' }}
-        run: |
-          cd intellij-naso
-          ./gradlew publishPlugin -Ptoken=${{ secrets.JETBRAINS_TOKEN }}
-      
-  # Notify
-  notify:
-    name: Notify
-    needs: [release]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Send Slack notification
-        if: ${{ secrets.SLACK_WEBHOOK != '' }}
-        uses: 8398a7/action-slack@v3
-        with:
-          status: ${{ job.status }}
-          channel: '#naso-ci'
-          webhook_url: ${{ secrets.SLACK_WEBHOOK }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

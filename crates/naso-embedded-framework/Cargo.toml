@@ -31,13 +31,3 @@ default = []
 rtic = ["dep:rtic", "dep:defmt"]
 no_std = []
 defmt = ["dep:defmt"]
-
-[[bin]]
-name = "naso-embed"
-path = "src/bin/build.rs"
-required-features = []
-
-[[bin]]
-name = "naso-embed-cli"
-path = "src/bin/cli.rs"
-required-features = []

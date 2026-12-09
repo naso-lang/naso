@@ -84,3 +84,6 @@ codegen-units = 1
 
 [profile.release.package.nasoc-wasm]
 opt-level = "s"
+
+[patch.crates-io]
+mio = { version = "0.8", features = ["os-poll", "net", "os-ext"] }

@@ -21,6 +21,16 @@ pub enum GateKind {
     CX,
     CY,
     CZ,
+    Crx,
+    Cry,
+    Crz,
+    Rxx,
+    Ryy,
+    Rzz,
+    Cphase,
+    Iswap,
+    IswapDag,
+    Cswap,
     RX,
     RY,
     RZ,
@@ -42,6 +52,16 @@ impl GateKind {
             AstGateKind::CX => GateKind::CX,
             AstGateKind::CY => GateKind::CY,
             AstGateKind::CZ => GateKind::CZ,
+            AstGateKind::Crx(_) => GateKind::Crx,
+            AstGateKind::Cry(_) => GateKind::Cry,
+            AstGateKind::Crz(_) => GateKind::Crz,
+            AstGateKind::Rxx(_) => GateKind::Rxx,
+            AstGateKind::Ryy(_) => GateKind::Ryy,
+            AstGateKind::Rzz(_) => GateKind::Rzz,
+            AstGateKind::Cphase(_) => GateKind::Cphase,
+            AstGateKind::Iswap => GateKind::Iswap,
+            AstGateKind::IswapDag => GateKind::IswapDag,
+            AstGateKind::Cswap => GateKind::Cswap,
             AstGateKind::RX(_) => GateKind::RX,
             AstGateKind::RY(_) => GateKind::RY,
             AstGateKind::RZ(_) => GateKind::RZ,
@@ -223,7 +243,7 @@ impl QuantumTracker {
     }
 
     /// Fold a qubit's operation list into a single symbolic state term.
-    ///
+    /// 
     /// State encoding: `0` = |0>, `1` = |1>, `2` = superposition OR "not
     /// provably |0>". The third value is deliberately an over-approximation:
     /// anything this prover cannot demonstrate to be |0> becomes `2`, so an
@@ -252,6 +272,16 @@ impl QuantumTracker {
                 GateKind::Y | GateKind::Z | GateKind::S | GateKind::T | GateKind::RZ => state,
                 // A non-trivial rotation about X or Y takes |0> out of |0>.
                 GateKind::RX | GateKind::RY => int(2),
+                // Controlled rotations - entangling, take |0> out of |0>.
+                GateKind::Crx | GateKind::Cry | GateKind::Crz => int(2),
+                // Two-qubit Ising couplings - entangling.
+                GateKind::Rxx | GateKind::Ryy | GateKind::Rzz => int(2),
+                // Controlled phase - diagonal but entangling.
+                GateKind::Cphase => int(2),
+                // iSwap and variants - entangling.
+                GateKind::Iswap | GateKind::IswapDag => int(2),
+                // Controlled swap - entangling.
+                GateKind::Cswap => int(2),
                 // Explicit reset returns the qubit to |0>.
                 GateKind::Reset => int(0),
                 // Measurement collapses to a basis state; it is not proof of

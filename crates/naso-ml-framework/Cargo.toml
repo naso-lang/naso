@@ -35,13 +35,3 @@ cpu = ["ndarray", "candle-core", "candle-nn"]
 gpu = ["tch"]
 cli = ["clap"]
 quantum = []
-
-[[bin]]
-name = "naso-ml"
-path = "src/bin/train.rs"
-required-features = ["cpu"]
-
-[[bin]]
-name = "naso-ml-cli"
-path = "src/bin/cli.rs"
-required-features = ["cli"]

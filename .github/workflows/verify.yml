@@ -215,6 +215,9 @@ jobs:
 
       - name: Build with the llvm feature
         run: cargo build --features llvm --workspace --all-targets --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
+      
+      - name: Build with naso-registry features
+        run: cargo build --features "llvm naso-registry/sqlx naso-registry/argon2 naso-registry/tokio naso-registry/axum" --workspace --all-targets --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
 
       - name: Test with the llvm feature
         run: cargo test --features llvm --workspace --no-fail-fast --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework

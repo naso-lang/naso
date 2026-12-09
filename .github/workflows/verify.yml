@@ -156,11 +156,11 @@ jobs:
           echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
 
       - name: Check all crates compile
-        run: cargo check --all --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --features naso-registry/server
+        run: cargo check --all --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
         working-directory: .
       
       - name: Check with clippy
-        run: cargo clippy --all-targets -- -D warnings --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --features naso-registry/server
+        run: cargo clippy --all-targets -- -D warnings --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
         working-directory: .
 
       - name: Check formatting
@@ -215,9 +215,6 @@ jobs:
 
       - name: Build with the llvm feature
         run: cargo build --features llvm --workspace --all-targets --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
-      
-      - name: Build with naso-registry server feature
-        run: cargo build --features "llvm naso-registry/server" --workspace --all-targets --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
 
       - name: Test with the llvm feature
         run: cargo test --features llvm --workspace --no-fail-fast --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework

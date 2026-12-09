@@ -15,13 +15,9 @@ members = [
     "crates/naso-gcc-backend",
     "crates/naso-msvc-backend",
     "crates/naso-edition",
-    "crates/naso-registry",
     "crates/naso-web-framework",
-    "crates/naso-ml-framework",
-    "crates/naso-embedded-framework",
     "crates/naso-async-runtime",
     "bench_ffi_direct",
-    "bench_runner",
 ]
 
 [workspace.package]

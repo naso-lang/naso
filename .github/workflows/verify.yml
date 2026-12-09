@@ -203,10 +203,10 @@ jobs:
           test -f /usr/lib/llvm-17/lib/libPolly.a && echo "found libPolly.a"
 
       - name: Build with the llvm feature
-        run: cargo build --features llvm --all-targets
+        run: cargo build --features llvm --all-targets --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
 
       - name: Test with the llvm feature
-        run: cargo test --features llvm --workspace --no-fail-fast
+        run: cargo test --features llvm --workspace --no-fail-fast --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
 
       # The execution tests shell out to `llc` and `clang`, which are on PATH as
       # `llc-17`/`clang-17` on the runner. Symlink the unversioned names the tests

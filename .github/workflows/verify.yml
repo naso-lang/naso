@@ -214,7 +214,7 @@ jobs:
           test -f /usr/lib/llvm-17/lib/libPolly.a && echo "found libPolly.a"
 
       - name: Build with the llvm feature
-        run: cargo build --features llvm --all-targets --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
+        run: cargo build --features llvm --workspace --all-targets --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
 
       - name: Test with the llvm feature
         run: cargo test --features llvm --workspace --no-fail-fast --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework

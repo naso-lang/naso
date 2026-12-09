@@ -6,9 +6,11 @@ use std::thread;
 fn main() {
     // Initialize the new completion-based async runtime
     let _ = naso_async_init_new();
+    // Give epoll thread time to start and enter epoll_wait
+    std::thread::sleep(std::time::Duration::from_millis(100));
     
     let addr = "0.0.0.0:8094";
-    let bind_fd = naso_tcp_bind(addr.as_ptr(), addr.len());
+    let bind_fd = naso_tcp_bind_reuseport(addr.as_ptr(), addr.len());
     if bind_fd == 0 {
         eprintln!("Failed to bind to {}", addr);
         return;
@@ -18,16 +20,13 @@ fn main() {
     
     let http_response = b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nHello, World!";
 
-    // Start a dedicated accept thread for the listener (gVisor-compatible)
-    let _ = naso_start_accept_thread_new(fd);
-
     let running = Arc::new(AtomicBool::new(true));
     let mut handles = vec![];
 
     // Shared connection queue (accepted connections to be processed by workers)
     let conn_queue = Arc::new(Mutex::new(Vec::<u64>::new()));
 
-    // SINGLE worker thread
+    // SINGLE worker thread using ASYNC read/write
     let worker_id = 0;
     let running_worker = running.clone();
     let conn_queue_worker = conn_queue.clone();
@@ -73,22 +72,27 @@ fn main() {
                     // bytes_read == 0 means not ready yet
                 }
                 naso_close_async_new(client_fd, 0);
+            } else {
+                // No connection to process, small sleep to avoid starving accept threads
+                std::thread::sleep(std::time::Duration::from_micros(100));
             }
         }
         println!("Worker {} stopped", worker_id);
     });
     handles.push(handle);
 
-    // Accept thread - single thread handles all accepts
+    // Accept thread - polls for accept completions from async runtime
     let running_accept = running.clone();
     let conn_queue_accept = conn_queue.clone();
     let accept_handle = thread::spawn(move || {
-        println!("Accept thread started");
+        println!("Accept thread started (polling async runtime for accept completions)");
+        // Register listener with async runtime for accept events
+        let _ = naso_accept_async_new(fd, fd);
         while running_accept.load(Ordering::Relaxed) {
             naso_yield_new();
             let client_fd = naso_check_accept_completion_new(fd);
             if client_fd != 0 {
-                // Queue the connection for workers
+                eprintln!("[BENCH_ACCEPT] Accepted client_fd={}", client_fd);
                 let mut queue = conn_queue_accept.lock().unwrap();
                 queue.push(client_fd);
             }

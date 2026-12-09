@@ -14,7 +14,7 @@ jobs:
       - name: Install LLVM
         run: |
           sudo apt-get update
-          sudo apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
+          sudo apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev liburing-dev
           echo "LLVM_SYS_150_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
           echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
       - name: Cache cargo
@@ -27,21 +27,21 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       - name: Build Naso compiler
         run: cargo build --release --bin naso --features llvm
-      - name: Build Naso FFI and bench_runner
+      - name: Build Naso FFI and bench_ffi_direct
         run: |
           mkdir -p /tmp/cargo-target/release
           cp target/release/naso /tmp/cargo-target/release/
-          cargo build --release -p naso-ffi -p bench_runner
-      - name: Start Naso server
+          cargo build --release -p naso-ffi -p bench_ffi_direct
+      - name: Start Naso sync server (bench_sync2 on port 8096)
         run: |
-          ./target/release/bench_runner > /tmp/naso.log 2>&1 &
+          ./target/release/bench_sync2 > /tmp/naso.log 2>&1 &
           echo $! > /tmp/naso.pid
           sleep 3
       - name: Install wrk
         run: sudo apt-get install -y wrk
       - name: Run wrk benchmark (local)
         run: |
-          wrk -t4 -c100 -d10s http://localhost:8099/plaintext
+          wrk -t4 -c100 -d10s http://localhost:8096/plaintext
       - name: Show Naso server logs
         if: always()
         run: cat /tmp/naso.log

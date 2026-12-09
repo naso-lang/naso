@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering, AtomicUsize};
 use std::os::fd::OwnedFd;
 
 use crate::ring_buffer::{RingBuffer, SharedRingBuffer};
-use crate::epoll_thread::{start_epoll_thread, EpollThreadHandle, Submission, Completion, OpCode, wake_epoll_thread, start_accept_thread, AcceptThreadHandle};
+use crate::epoll_thread::{start_epoll_thread, EpollThreadHandle, Submission, Completion, OpCode, wake_epoll_thread};
 use crate::buffer_registry::{register_buffer, get_buffer_mut};
 use crate::completion_queue::CompletionQueue;
 
@@ -26,9 +26,8 @@ thread_local! {
 /// Async runtime state
 pub struct AsyncRuntime {
     submissions: SharedRingBuffer<Submission>,
-    completions: CompletionQueue,  // Legacy global queue (for accept thread)
+    completions: CompletionQueue,  // Legacy global queue
     epoll_handle: EpollThreadHandle,
-    accept_handles: Mutex<Vec<AcceptThreadHandle>>,
     wake_fd: OwnedFd,
     shutdown: Arc<AtomicBool>,
     /// fd -> worker_id mapping (for routing completions)
@@ -43,14 +42,13 @@ impl AsyncRuntime {
         let submissions = Arc::new(RingBuffer::new(4096));
         let completions = CompletionQueue::new();
 
-        let (epoll_handle, wake_fd) = start_epoll_thread(submissions.clone(), completions.clone());
+        let (epoll_handle, wake_fd, _ready_fd) = start_epoll_thread(submissions.clone(), completions.clone());
         let shutdown = Arc::new(AtomicBool::new(false));
 
         let rt = Arc::new(Self {
             submissions,
             completions,
             epoll_handle,
-            accept_handles: Mutex::new(Vec::new()),
             wake_fd,
             shutdown,
             fd_worker_map: Mutex::new(std::collections::HashMap::new()),
@@ -93,6 +91,7 @@ impl AsyncRuntime {
 
     /// Submit a read operation
     pub fn submit_read(&self, fd: u64, buf_idx: u32, len: u32, user_data: u64) -> bool {
+        eprintln!("[RUNTIME] submit_read fd={} buf_idx={} len={}", fd, buf_idx, len);
         self.associate_fd_with_worker(fd);
         let submission = Submission {
             fd,
@@ -110,6 +109,7 @@ impl AsyncRuntime {
 
     /// Submit a write operation
     pub fn submit_write(&self, fd: u64, buf_idx: u32, len: u32, user_data: u64) -> bool {
+        eprintln!("[RUNTIME] submit_write fd={} buf_idx={} len={}", fd, buf_idx, len);
         self.associate_fd_with_worker(fd);
         let submission = Submission {
             fd,
@@ -125,8 +125,9 @@ impl AsyncRuntime {
         result
     }
 
-    /// Submit an accept operation (registers listener with epoll for accept events)
+    /// Submit an accept operation (registers listener with epoll for level-triggered events)
     pub fn submit_accept(&self, fd: u64, user_data: u64) -> Result<(), Box<dyn std::error::Error>> {
+        eprintln!("[RUNTIME] submit_accept fd={} user_data={}", fd, user_data);
         let submission = Submission {
             fd,
             op: OpCode::Accept,
@@ -137,20 +138,7 @@ impl AsyncRuntime {
         let result = self.submissions.push(submission);
         if result {
             wake_epoll_thread(self.wake_fd.as_raw_fd());
-            Ok(())
-        } else {
-            Err("Failed to submit accept".into())
         }
-    }
-
-    /// Start a dedicated accept thread for a listener (gVisor-compatible)
-    /// Uses blocking accept in a separate thread - listener must remain blocking
-    pub fn start_accept_thread(&self, listener_fd: u64) -> Result<(), Box<dyn std::error::Error>> {
-        eprintln!("[RUNTIME] Starting accept thread for listener fd={}", listener_fd);
-        let completions = self.completions.clone();
-        let shutdown = self.shutdown.clone();
-        let handle = start_accept_thread(listener_fd, completions, shutdown);
-        self.accept_handles.lock().unwrap().push(handle);
         Ok(())
     }
 
@@ -220,10 +208,6 @@ impl AsyncRuntime {
     pub fn shutdown(&self) {
         self.shutdown.store(true, Ordering::Release);
         self.epoll_handle.shutdown();
-        let handles = self.accept_handles.lock().unwrap();
-        for handle in handles.iter() {
-            handle.shutdown();
-        }
     }
 }
 

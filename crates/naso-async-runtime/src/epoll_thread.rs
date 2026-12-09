@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc};
 use std::thread;
 
-use libc::{c_int, c_void, epoll_create1, epoll_ctl, epoll_event, epoll_wait, EPOLL_CLOEXEC, EPOLL_CTL_ADD, EPOLL_CTL_DEL, EPOLL_CTL_MOD, EPOLLIN, EPOLLOUT, EPOLLET, EAGAIN, EWOULDBLOCK, ECONNRESET, eventfd, EFD_NONBLOCK, EFD_CLOEXEC, read, write, fcntl, F_SETFL, O_NONBLOCK, accept, sockaddr, socklen_t};
+use libc::{c_int, c_void, epoll_create1, epoll_ctl, epoll_event, epoll_wait, EPOLL_CLOEXEC, EPOLL_CTL_ADD, EPOLL_CTL_DEL, EPOLL_CTL_MOD, EPOLLIN, EPOLLOUT, EPOLLET, EAGAIN, EWOULDBLOCK, ECONNRESET, eventfd, EFD_NONBLOCK, EFD_CLOEXEC, read, write, fcntl, F_SETFL, F_GETFL, O_NONBLOCK, accept, sockaddr, socklen_t};
 
 use crate::ring_buffer::{RingBuffer, SharedRingBuffer};
 use crate::completion_queue::CompletionQueue;
@@ -111,8 +111,8 @@ impl Drop for AcceptThreadHandle {
     }
 }
 
-/// Start a dedicated accept thread for a listener (gVisor-compatible)
-/// Uses blocking accept in a separate thread - listener must remain blocking
+/// Start a dedicated accept thread for a listener using the accept callback
+/// This uses the callback set by naso-ffi which uses the fd_table's TcpListener
 pub fn start_accept_thread(
     listener_fd: u64,
     completions: CompletionQueue,
@@ -122,59 +122,38 @@ pub fn start_accept_thread(
     let thread = std::thread::spawn(move || {
         eprintln!("[ACCEPT_THREAD] Started for listener fd={}", listener_fd);
         
-        // Ensure listener is in blocking mode
-        let flags = unsafe { fcntl(listener_fd as c_int, libc::F_GETFL) };
-        eprintln!("[ACCEPT_THREAD] Listener fd={} current flags={}", listener_fd, flags);
-        // Clear O_NONBLOCK if set
-        let flags = flags & !libc::O_NONBLOCK;
-        let ret = unsafe { fcntl(listener_fd as c_int, libc::F_SETFL, flags) };
-        eprintln!("[ACCEPT_THREAD] Set blocking ret={}", ret);
-        let flags = unsafe { fcntl(listener_fd as c_int, libc::F_GETFL) };
-        eprintln!("[ACCEPT_THREAD] Listener fd={} new flags={}", listener_fd, flags);
-
-        eprintln!("[ACCEPT_THREAD] Entering accept loop for fd={}", listener_fd);
-        
-        // Create TcpListener once and reuse for all accept calls
-        let listener = unsafe { std::net::TcpListener::from_raw_fd(listener_fd as std::os::fd::RawFd) };
-        
+        let mut accept_count = 0;
         while !shutdown_clone.load(Ordering::Acquire) {
-            match listener.accept() {
-                Ok((stream, _addr)) => {
-                    let stream_fd = stream.as_raw_fd() as u64;
-                    eprintln!("[ACCEPT_THREAD] accept returned fd={}", stream_fd);
-                    let errno = 0;
-                    
-                    // Set new socket to non-blocking for epoll
-                    let stream_fd_i32 = stream_fd as c_int;
-                    unsafe { fcntl(stream_fd_i32, F_SETFL, O_NONBLOCK); }
-                    // Don't close the stream when TcpStream is dropped
-                    std::mem::forget(stream);
-
-                    // Post completion with new fd
-                    let completion = Completion {
-                        user_data: listener_fd,
-                        result: stream_fd as i32,
-                        flags: 1, // Accept completion
-                    };
-                    completions.push(completion);
-                }
-                Err(e) => {
-                    let errno = e.raw_os_error().unwrap_or(0);
-                    eprintln!("[ACCEPT_THREAD] accept failed: errno={}", errno);
-                    if errno == libc::EINTR {
-                        continue;
-                    }
-                    if errno == libc::EAGAIN || errno == libc::EWOULDBLOCK {
-                        // Should not happen with blocking socket, but handle anyway
-                        std::thread::sleep(std::time::Duration::from_millis(1));
-                        continue;
-                    }
-                    eprintln!("[ACCEPT_THREAD] accept failed permanently: errno={}", errno);
+            // Use the accept callback set by naso-ffi
+            let callback = crate::get_accept_callback();
+            let stream_fd = match callback {
+                Some(cb) => cb(listener_fd),
+                None => {
+                    eprintln!("[ACCEPT_THREAD] No accept callback set!");
+                    std::thread::sleep(std::time::Duration::from_micros(100));
                     continue;
                 }
+            };
+            
+            if stream_fd == 0 {
+                // No connection available, small sleep to avoid busy loop
+                std::thread::sleep(std::time::Duration::from_micros(100));
+                continue;
             }
+            
+            accept_count += 1;
+            eprintln!("[ACCEPT_THREAD] Accepted new connection #{} fd={} on listener fd={}", accept_count, stream_fd, listener_fd);
+
+            // Post completion with new fd
+            let completion = Completion {
+                user_data: listener_fd,
+                result: stream_fd as i32,
+                flags: 1, // Accept completion
+            };
+            completions.push(completion);
+            eprintln!("[ACCEPT_THREAD] Pushed accept completion for stream_fd={}", stream_fd);
         }
-        eprintln!("[ACCEPT_THREAD] Shutting down");
+        eprintln!("[ACCEPT_THREAD] Shutting down after {} accepts", accept_count);
     });
 
     AcceptThreadHandle {
@@ -185,11 +164,11 @@ pub fn start_accept_thread(
 
 /// Start the dedicated epoll thread
 ///
-/// Returns a handle for shutdown and the wakeup eventfd.
+/// Returns a handle for shutdown, the wakeup eventfd, and a ready eventfd.
 pub fn start_epoll_thread(
     submissions: SharedRingBuffer<Submission>,
     completions: CompletionQueue,
-) -> (EpollThreadHandle, OwnedFd) {
+) -> (EpollThreadHandle, OwnedFd, OwnedFd) {
     // Create eventfd for wakeup
     let wake_fd_raw = unsafe { eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC) };
     if wake_fd_raw < 0 {
@@ -198,11 +177,19 @@ pub fn start_epoll_thread(
     let wake_fd = unsafe { OwnedFd::from_raw_fd(wake_fd_raw) };
     let wake_fd_raw = wake_fd.as_raw_fd();
 
+    // Create eventfd for ready signal
+    let ready_fd_raw = unsafe { eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC) };
+    if ready_fd_raw < 0 {
+        panic!("Failed to create ready eventfd");
+    }
+    let ready_fd = unsafe { OwnedFd::from_raw_fd(ready_fd_raw) };
+    let ready_fd_raw = ready_fd.as_raw_fd();
+
     let shutdown = Arc::new(AtomicBool::new(false));
     let shutdown_clone = shutdown.clone();
 
     let thread = std::thread::spawn(move || {
-        epoll_thread_loop(submissions, completions, wake_fd_raw, shutdown_clone);
+        epoll_thread_loop(submissions, completions, wake_fd_raw, ready_fd_raw, shutdown_clone);
     });
 
     let handle = EpollThreadHandle {
@@ -210,7 +197,7 @@ pub fn start_epoll_thread(
         thread: Some(thread),
     };
 
-    (handle, wake_fd)
+    (handle, wake_fd, ready_fd)
 }
 
 /// Main epoll thread loop
@@ -218,6 +205,7 @@ fn epoll_thread_loop(
     submissions: SharedRingBuffer<Submission>,
     completions: CompletionQueue,
     wake_fd: c_int,
+    ready_fd: c_int,
     shutdown: Arc<AtomicBool>,
 ) {
     // Create epoll instance
@@ -236,6 +224,11 @@ fn epoll_thread_loop(
         panic!("Failed to register wake_fd with epoll");
     }
 
+    // Signal that epoll thread is ready
+    let val: u64 = 1;
+    unsafe { write(ready_fd, &val as *const u64 as *const c_void, 8); }
+    eprintln!("[EPOLL_THREAD] Ready signal sent");
+
     // Track registered fds and their interests
     // fd -> (epoll_flags, is_listener)
     let mut registered: HashMap<u64, (u32, bool)> = HashMap::new();
@@ -248,11 +241,14 @@ fn epoll_thread_loop(
     let mut events = vec![epoll_event { events: 0, u64: 0 }; 1024];
 
     // Main loop
+    let mut loop_count = 0;
     while !shutdown.load(Ordering::Acquire) {
-        // 1. Process new submissions (non-blocking)
-        process_submissions(epoll_fd, &mut registered, &mut pending_ops, &submissions, &completions);
+        loop_count += 1;
+        if loop_count % 100000 == 0 {
+            eprintln!("[EPOLL_THREAD] Loop iteration {}", loop_count);
+        }
 
-        // 2. epoll_wait with 1ms timeout
+        // 1. epoll_wait with 1ms timeout
         let timeout_ms = 1; // 1ms timeout for responsiveness
         let n = unsafe { epoll_wait(epoll_fd, events.as_mut_ptr(), events.len() as c_int, timeout_ms) };
 
@@ -265,28 +261,72 @@ fn epoll_thread_loop(
             continue;
         }
 
-        // 3. Handle events
+        if n > 0 {
+            eprintln!("[EPOLL_THREAD] epoll_wait returned {} events", n);
+        } else {
+            // Log registered fds periodically
+            static mut LOOP_COUNT: u64 = 0;
+            unsafe { LOOP_COUNT += 1; }
+            if unsafe { LOOP_COUNT % 100000 == 0 } {
+                eprintln!("[EPOLL_THREAD] No events, registered fds: {:?}", registered.keys().collect::<Vec<_>>());
+            }
+        }
+
+        // 2. Handle events
         for i in 0..n as usize {
             let event = events[i];
             let data = event.u64;
             let flags = event.events as u32;
 
+            eprintln!("[EPOLL_THREAD] Event {}: data=0x{:x}, flags=0x{:x} (EPOLLIN={}, EPOLLOUT={}, EPOLLERR={}, EPOLLHUP={})", 
+                i, data, flags,
+                flags & EPOLLIN as u32 != 0,
+                flags & EPOLLOUT as u32 != 0,
+                flags & libc::EPOLLERR as u32 != 0,
+                flags & libc::EPOLLHUP as u32 != 0);
+
             if data == WAKE_TOKEN {
                 // Wakeup event - just consume it
                 let mut buf: u64 = 0;
                 unsafe { read(wake_fd, &mut buf as *mut u64 as *mut c_void, 8); }
+                eprintln!("[EPOLL_THREAD] Wakeup event received");
                 continue;
             }
 
-            if data >= LISTENER_TOKEN_BASE {
-                // Listener fd events are handled by dedicated accept thread
-                // This should not happen since we don't register listeners with epoll anymore
-                eprintln!("[EPOLL_THREAD] Unexpected listener event for fd={}", data - LISTENER_TOKEN_BASE);
+            // Extract actual fd from token
+            let (fd, is_listener_token) = if data >= LISTENER_TOKEN_BASE {
+                (data - LISTENER_TOKEN_BASE, true)
             } else {
-                // Stream fd event
-                let fd = data;
-                handle_stream_event(epoll_fd, &mut registered, fd, flags, &completions, &mut pending_ops);
+                (data, false)
+            };
+            
+            // Check if this is a listener fd
+            if is_listener_token || registered.get(&fd).map(|(_, is_l)| *is_l).unwrap_or(false) {
+                if is_listener_token {
+                    eprintln!("[EPOLL_THREAD] Listener event (via token) fd={}, flags=0x{:x}", fd, flags);
+                } else {
+                    eprintln!("[EPOLL_THREAD] Listener event (via registered) fd={}, flags=0x{:x}", fd, flags);
+                }
+                handle_listener_event(epoll_fd, &mut registered, fd, &completions, &mut pending_ops);
+                continue;
             }
+            
+            // Stream fd event
+            eprintln!("[EPOLL_THREAD] Stream event fd={}, flags=0x{:x}", fd, flags);
+            handle_stream_event(epoll_fd, &mut registered, fd, flags, &completions, &mut pending_ops);
+        }
+
+        // 3. Process new submissions (non-blocking) - AFTER handling events
+        // This ensures submissions pushed during the wait are processed before next sleep
+        eprintln!("[EPOLL_THREAD] Calling process_submissions after events");
+        process_submissions(epoll_fd, &mut registered, &mut pending_ops, &submissions, &completions);
+    
+        // Also process submissions periodically even without events
+        static mut SUBMISSION_CHECK_COUNT: u64 = 0;
+        unsafe { SUBMISSION_CHECK_COUNT += 1; }
+        if unsafe { SUBMISSION_CHECK_COUNT % 1000 == 0 } {
+            eprintln!("[EPOLL_THREAD] Periodic process_submissions call");
+            process_submissions(epoll_fd, &mut registered, &mut pending_ops, &submissions, &completions);
         }
     }
 
@@ -302,8 +342,17 @@ fn process_submissions(
     submissions: &RingBuffer<Submission>,
     completions: &CompletionQueue,
 ) {
+    let mut processed = 0;
     while let Some(sub) = submissions.pop() {
+        processed += 1;
+        eprintln!("[EPOLL_THREAD] process_submissions: popped sub fd={} op={:?}", sub.fd, sub.op);
         match sub.op {
+            OpCode::Accept => {
+                // Register listener with edge-triggered epoll (EPOLLIN | EPOLLET) and non-blocking
+                register_fd(epoll_fd, registered, sub.fd, (EPOLLIN | EPOLLET) as u32, true);
+                // Store pending accept operation (for user_data tracking)
+                pending_ops.insert(sub.fd, (0, 0, sub.user_data, OpCode::Accept));
+            }
             OpCode::Read => {
                 register_fd(epoll_fd, registered, sub.fd, (EPOLLIN | EPOLLET) as u32, false);
                 // Store pending read operation
@@ -328,16 +377,14 @@ fn process_submissions(
                     flags: 0,
                 });
             }
-            OpCode::Accept => {
-                // Accept is handled by dedicated accept thread, not epoll
-                // Just post completion to global queue for compatibility
-                completions.push(Completion {
-                    user_data: sub.user_data,
-                    result: 0,
-                    flags: 0,
-                });
+            _ => {
+                // OpCode::Accept is handled by dedicated accept thread, not epoll
+                eprintln!("[EPOLL_THREAD] Ignoring OpCode::{:?} in epoll thread (should not happen)", sub.op);
             }
         }
+    }
+    if processed > 0 {
+        eprintln!("[EPOLL_THREAD] process_submissions: processed {} submissions", processed);
     }
 }
 
@@ -365,19 +412,50 @@ fn register_fd(
         Some((existing_flags, existing_is_listener)) => {
             if *existing_flags != flags || *existing_is_listener != is_listener {
                 // Re-register with new flags
+                eprintln!("[EPOLL_THREAD] register_fd: MOD fd={} flags=0x{:x} is_listener={}", fd, flags, is_listener);
                 unsafe { epoll_ctl(epoll_fd, EPOLL_CTL_MOD, fd_i32, &mut event); }
                 registered.insert(fd, (flags, is_listener));
             }
         }
         None => {
-            // New registration - set listener to non-blocking for edge-triggered epoll
-            if is_listener {
+            // New registration - set fd to non-blocking for epoll (required for edge-triggered)
+            // For level-triggered listeners, keep blocking mode
+            let is_edge_triggered = (flags & EPOLLET as u32) != 0;
+            if is_edge_triggered {
+                eprintln!("[EPOLL_THREAD] register_fd: setting fd={} to non-blocking (edge-triggered)", fd);
+                unsafe { fcntl(fd_i32, F_SETFL, O_NONBLOCK); }
+            } else if is_listener {
+                // Level-triggered listener - keep blocking mode
+                eprintln!("[EPOLL_THREAD] register_fd: keeping listener fd={} in blocking mode (level-triggered)", fd);
+                let current_flags = unsafe { fcntl(fd_i32, F_GETFL) };
+                let new_flags = current_flags & !O_NONBLOCK;
+                unsafe { fcntl(fd_i32, F_SETFL, new_flags); }
+            } else {
+                // Stream fds also need non-blocking for edge-triggered epoll
+                eprintln!("[EPOLL_THREAD] register_fd: setting stream fd={} to non-blocking", fd);
                 unsafe { fcntl(fd_i32, F_SETFL, O_NONBLOCK); }
             }
+            
+            // Debug: check socket state
+                let mut optval: c_int = 0;
+                let mut optlen: socklen_t = std::mem::size_of::<c_int>() as socklen_t;
+                let ret = unsafe { libc::getsockopt(fd_i32, libc::SOL_SOCKET, libc::SO_ACCEPTCONN, &mut optval as *mut c_int as *mut c_void, &mut optlen) };
+                eprintln!("[EPOLL_THREAD] register_fd: SO_ACCEPTCONN for fd={} = {} (ret={})", fd, optval, ret);
+            
+                // Also check if it's a socket
+                let mut optval2: c_int = 0;
+                let mut optlen2: socklen_t = std::mem::size_of::<c_int>() as socklen_t;
+                let ret2 = unsafe { libc::getsockopt(fd_i32, libc::SOL_SOCKET, libc::SO_TYPE, &mut optval2 as *mut c_int as *mut c_void, &mut optlen2) };
+                eprintln!("[EPOLL_THREAD] register_fd: SO_TYPE for fd={} = {} (ret={})", fd, optval2, ret2);
+            
+            eprintln!("[EPOLL_THREAD] register_fd: ADD fd={} flags=0x{:x} is_listener={} token={}", fd, flags, is_listener, token);
             let ret = unsafe { epoll_ctl(epoll_fd, EPOLL_CTL_ADD, fd_i32, &mut event) };
             if ret == 0 {
+                eprintln!("[EPOLL_THREAD] register_fd: ADD succeeded for fd={}", fd);
                 registered.insert(fd, (flags, is_listener));
             } else {
+                let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+                eprintln!("[EPOLL_THREAD] register_fd: ADD failed for fd={}, errno={}, trying MOD", fd, errno);
                 // Might already be registered (race), try modify
                 unsafe { epoll_ctl(epoll_fd, EPOLL_CTL_MOD, fd_i32, &mut event); }
                 registered.insert(fd, (flags, is_listener));
@@ -386,14 +464,61 @@ fn register_fd(
     }
 }
 
+/// Handle listener event - accept all pending connections (level-triggered)
+fn handle_listener_event(
+    epoll_fd: c_int,
+    registered: &mut HashMap<u64, (u32, bool)>,
+    listener_fd: u64,
+    completions: &CompletionQueue,
+    _pending_ops: &mut HashMap<u64, (u32, u32, u64, OpCode)>,
+) {
+    eprintln!("[EPOLL_THREAD] handle_listener_event called for listener_fd={}", listener_fd);
+    
+    // Get the accept callback from naso-ffi
+    let callback = crate::get_accept_callback();
+    if callback.is_none() {
+        eprintln!("[EPOLL_THREAD] No accept callback set!");
+        return;
+    }
+    let accept_fn = callback.unwrap();
+    
+    // Accept all pending connections using the callback
+    loop {
+        let stream_fd = accept_fn(listener_fd);
+        if stream_fd == 0 {
+            // No more pending connections
+            eprintln!("[EPOLL_THREAD] No more pending connections for listener_fd={}", listener_fd);
+            break;
+        }
+        
+        eprintln!("[EPOLL_THREAD] Accepted new connection stream_fd={} on listener fd={}", stream_fd, listener_fd);
+        
+        // Register stream with epoll for read events (edge-triggered)
+        register_fd(epoll_fd, registered, stream_fd, (EPOLLIN | EPOLLET) as u32, false);
+        
+        // Post accept completion with stream_fd as user_data
+        let completion = Completion {
+            user_data: stream_fd,
+            result: stream_fd as i32,
+            flags: 1, // Accept completion flag
+        };
+        completions.push(completion);
+        eprintln!("[EPOLL_THREAD] Pushed accept completion for stream_fd={}", stream_fd);
+    }
+    
+    // Re-register listener for edge-triggered events (EPOLLIN | EPOLLET)
+    register_fd(epoll_fd, registered, listener_fd, (EPOLLIN | EPOLLET) as u32, true);
+}
+
 /// Handle read event - perform actual read and post completion to worker's queue
 fn handle_read_event(
     epoll_fd: c_int,
     registered: &mut HashMap<u64, (u32, bool)>,
     fd: u64,
-    completions: &CompletionQueue,
+    _completions: &CompletionQueue,
     pending_ops: &mut HashMap<u64, (u32, u32, u64, OpCode)>,
 ) {
+    eprintln!("[EPOLL_THREAD] handle_read_event fd={}", fd);
     if let Some((buf_idx, len, user_data, _op)) = pending_ops.remove(&fd) {
         // Get buffer from registry
         let buffer = crate::buffer_registry::get_buffer_mut(buf_idx);
@@ -430,6 +555,7 @@ fn handle_read_event(
                 let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(EAGAIN);
                 if errno == EAGAIN || errno == EWOULDBLOCK {
                     // No data available yet, re-register
+                    eprintln!("[EPOLL_THREAD] Read fd={} WouldBlock, re-registering", fd);
                     register_fd(epoll_fd, registered, fd, (EPOLLIN | EPOLLET) as u32, false);
                     // Put the operation back
                     pending_ops.insert(fd, (buf_idx, len, user_data, OpCode::Read));
@@ -455,6 +581,8 @@ fn handle_read_event(
                 flags: 0,
             });
         }
+    } else {
+        eprintln!("[EPOLL_THREAD] handle_read_event fd={} no pending op", fd);
     }
 }
 
@@ -463,9 +591,10 @@ fn handle_write_event(
     epoll_fd: c_int,
     registered: &mut HashMap<u64, (u32, bool)>,
     fd: u64,
-    completions: &CompletionQueue,
+    _completions: &CompletionQueue,
     pending_ops: &mut HashMap<u64, (u32, u32, u64, OpCode)>,
 ) {
+    eprintln!("[EPOLL_THREAD] handle_write_event fd={}", fd);
     if let Some((buf_idx, len, user_data, _op)) = pending_ops.remove(&fd) {
         // Get buffer from registry
         let buffer = crate::buffer_registry::get_buffer_mut(buf_idx);
@@ -499,6 +628,7 @@ fn handle_write_event(
                 let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(EAGAIN);
                 if errno == EAGAIN || errno == EWOULDBLOCK {
                     // Buffer full, re-register
+                    eprintln!("[EPOLL_THREAD] Write fd={} WouldBlock, re-registering", fd);
                     register_fd(epoll_fd, registered, fd, (EPOLLOUT | EPOLLET) as u32, false);
                     // Put the operation back
                     pending_ops.insert(fd, (buf_idx, len, user_data, OpCode::Write));
@@ -524,13 +654,15 @@ fn handle_write_event(
                 flags: 0,
             });
         }
+    } else {
+        eprintln!("[EPOLL_THREAD] handle_write_event fd={} no pending op", fd);
     }
 }
 
 /// Route completion to the correct worker's thread-local queue
 fn route_completion(fd: u64, completion: Completion) {
     // Look up which worker owns this fd
-    if let Some(worker_id) = get_worker_for_fd(fd) {
+    if let Some(_worker_id) = get_worker_for_fd(fd) {
         // Push to worker's thread-local queue
         push_worker_completion(completion);
     } else {
@@ -549,7 +681,10 @@ fn handle_stream_event(
     completions: &CompletionQueue,
     pending_ops: &mut HashMap<u64, (u32, u32, u64, OpCode)>,
 ) {
-    eprintln!("[EPOLL_THREAD] Stream event fd={} flags=0x{:x}", fd, flags);
+    eprintln!("[EPOLL_THREAD] handle_stream_event fd={}, flags=0x{:x} (read={}, write={})", 
+        fd, flags, 
+        flags & EPOLLIN as u32 != 0, 
+        flags & EPOLLOUT as u32 != 0);
     if flags & EPOLLIN as u32 != 0 {
         handle_read_event(epoll_fd, registered, fd, completions, pending_ops);
     }
@@ -563,50 +698,6 @@ pub fn wake_epoll_thread(wake_fd: c_int) {
     // Write 1 to eventfd to wake up epoll_wait
     let val: u64 = 1;
     unsafe { write(wake_fd, &val as *const u64 as *const c_void, 8); }
-}
-
-/// Handle listener event - accept all pending connections
-fn handle_listener_event(
-    _epoll_fd: c_int,
-    _registered: &mut HashMap<u64, (u32, bool)>,
-    listener_fd: u64,
-    completions: &CompletionQueue,
-) {
-    eprintln!("[EPOLL_THREAD] Listener event for fd={}", listener_fd);
-    // Accept all pending connections
-    loop {
-        let mut addr: sockaddr = unsafe { std::mem::zeroed() };
-        let mut addrlen: socklen_t = std::mem::size_of::<sockaddr>() as socklen_t;
-
-        let stream_fd = unsafe { accept(listener_fd as c_int, &mut addr, &mut addrlen) };
-        let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
-
-        if stream_fd < 0 {
-            if errno == libc::EAGAIN || errno == libc::EWOULDBLOCK {
-                // No more pending connections
-                break;
-            }
-            if errno == libc::EINTR {
-                continue;
-            }
-            eprintln!("[EPOLL_THREAD] Listener fd={} accept error: errno={}", listener_fd, errno);
-            break;
-        }
-
-        eprintln!("[EPOLL_THREAD] Accepted new connection fd={} on listener fd={}", stream_fd, listener_fd);
-
-        // Set new socket to non-blocking for epoll
-        let stream_fd_i32 = stream_fd as c_int;
-        unsafe { fcntl(stream_fd_i32, F_SETFL, O_NONBLOCK); }
-
-        // Post completion with new fd
-        let completion = Completion {
-            user_data: listener_fd,
-            result: stream_fd as i32,
-            flags: 1, // Accept completion
-        };
-        completions.push(completion);
-    }
 }
 
 #[cfg(test)]

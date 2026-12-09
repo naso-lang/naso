@@ -291,7 +291,7 @@ pub extern "C" fn naso_get_buffer_mut_v2(buf_idx: u32, out_len: *mut usize) -> *
     }
 }
 
-/// Start a dedicated accept thread for a listener (gVisor-compatible)
+/// Start a dedicated accept thread for a listener (now handled by epoll thread)
 ///
 /// This registers the listener with epoll for accept events.
 /// Returns 1 on success, 0 on failure.
@@ -299,15 +299,26 @@ pub extern "C" fn naso_get_buffer_mut_v2(buf_idx: u32, out_len: *mut usize) -> *
 pub extern "C" fn naso_start_accept_thread(listener_fd: u64) -> u64 {
     // Initialize runtime if not already done
     let _ = naso_async_runtime_init_v2();
+    eprintln!("[FFI] naso_start_accept_thread CALLED for fd={}, calling submit_accept", listener_fd);
 
     let rt = match FFI_RUNTIME.get() {
         Some(rt) => rt.clone(),
-        None => return 0,
+        None => {
+            eprintln!("[FFI] naso_start_accept_thread: FFI_RUNTIME not initialized");
+            return 0;
+        }
     };
 
-    match rt.start_accept_thread(listener_fd) {
-        Ok(()) => 1,
-        Err(_) => 0,
+    // Submit accept operation to register listener with epoll
+    match rt.submit_accept(listener_fd, listener_fd) {
+        Ok(()) => {
+            eprintln!("[FFI] naso_start_accept_thread: submit_accept succeeded");
+            1
+        }
+        Err(e) => {
+            eprintln!("[FFI] naso_start_accept_thread: submit_accept failed: {:?}", e);
+            0
+        }
     }
 }
 

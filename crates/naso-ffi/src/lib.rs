@@ -390,6 +390,10 @@ pub extern "C" fn naso_tcp_bind_reuseport(addr_ptr: *const u8, addr_len: usize) 
     
     let listener: TcpListener = socket.into();
     
+    // Ensure listener is in blocking mode for accept()
+    let _ = listener.set_nonblocking(false);
+    eprintln!("naso_tcp_bind_reuseport: listener is blocking");
+    
     let mut table = fd_table().lock().unwrap();
     let fd = table.insert_listener(listener);
     eprintln!("naso_tcp_bind_reuseport: success fd={}", fd);
@@ -402,47 +406,52 @@ pub extern "C" fn naso_tcp_bind_reuseport(addr_ptr: *const u8, addr_len: usize) 
 pub extern "C" fn naso_tcp_accept(listener_fd: u64, out: *mut u64) -> u64 {
     static CALL_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let count = CALL_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-    eprintln!("naso_tcp_accept CALL #{}: listener_fd={}, out={:?}", count, listener_fd, out);
+    eprintln!("[NASO_ACCEPT] CALL #{}: listener_fd={}, out={:?}", count, listener_fd, out);
     if out.is_null() {
-        eprintln!("naso_tcp_accept: null out, returning 0");
+        eprintln!("[NASO_ACCEPT] CALL #{}: null out, returning 0", count);
         return 0;
     }
     let mut table = fd_table().lock().unwrap();
-    eprintln!("naso_tcp_accept CALL #{}: table.listeners.keys() = {:?}", count, table.listeners.keys().collect::<Vec<_>>());
-    eprintln!("naso_tcp_accept CALL #{}: table.streams.keys() = {:?}", count, table.streams.keys().collect::<Vec<_>>());
+    eprintln!("[NASO_ACCEPT] CALL #{}: table.listeners.keys() = {:?}", count, table.listeners.keys().collect::<Vec<_>>());
+    eprintln!("[NASO_ACCEPT] CALL #{}: table.streams.keys() = {:?}", count, table.streams.keys().collect::<Vec<_>>());
     let Some(listener) = table.listeners.get(&listener_fd) else {
-        eprintln!("naso_tcp_accept CALL #{}: Listener {} not found in table", count, listener_fd);
-        eprintln!("naso_tcp_accept CALL #{}: Available listeners: {:?}", count, table.listeners.keys().collect::<Vec<_>>());
+        eprintln!("[NASO_ACCEPT] CALL #{}: Listener {} not found in table", count, listener_fd);
+        eprintln!("[NASO_ACCEPT] CALL #{}: Available listeners: {:?}", count, table.listeners.keys().collect::<Vec<_>>());
         return 0;
     };
-    let listener_clone = listener.try_clone();
+    // Check listener state before cloning
+    let raw_fd = listener.as_raw_fd();
+    let mut optval: libc::c_int = 0;
+    let mut optlen: libc::socklen_t = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
+    let ret = unsafe { libc::getsockopt(raw_fd, libc::SOL_SOCKET, libc::SO_ACCEPTCONN, &mut optval as *mut libc::c_int as *mut libc::c_void, &mut optlen) };
+    eprintln!("[NASO_ACCEPT] CALL #{}: SO_ACCEPTCONN for fd={} = {} (ret={})", count, raw_fd, optval, ret);
+    // Clone the listener (like sync benchmark does) to get independent fd for accept()
+    let listener_clone = match listener.try_clone() {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("[NASO_ACCEPT] CALL #{}: failed to clone listener: {:?}", count, e);
+            return 0;
+        }
+    };
     drop(table);
-    eprintln!("naso_tcp_accept CALL #{}: got listener clone, calling accept()", count);
-    match listener_clone {
-        Ok(listener_clone) => {
-            eprintln!("naso_tcp_accept CALL #{}: calling accept() on listener_fd={}", count, listener_fd);
-            match listener_clone.accept() {
-                Ok((stream, _addr)) => {
-                    eprintln!("naso_tcp_accept CALL #{}: accept() succeeded", count);
-                    // Set stream to blocking mode for synchronous FFI
-                    let _ = stream.set_nonblocking(false);
-                    let mut table = fd_table().lock().unwrap();
-                    let stream_fd = table.insert_stream(stream);
-                    eprintln!("naso_tcp_accept CALL #{}: inserted stream_fd={}", count, stream_fd);
-                    let out_slice = unsafe { std::slice::from_raw_parts_mut(out, 2) };
-                    out_slice[0] = listener_fd;
-                    out_slice[1] = stream_fd;
-                    eprintln!("naso_tcp_accept CALL #{}: wrote out[0]={}, out[1]={}", count, out_slice[0], out_slice[1]);
-                    1
-                }
-                Err(e) => {
-                    eprintln!("naso_tcp_accept CALL #{}: accept error: {:?}", count, e);
-                    0
-                }
-            }
+    eprintln!("[NASO_ACCEPT] CALL #{}: calling accept() on clone", count);
+    
+    match listener_clone.accept() {
+        Ok((stream, _addr)) => {
+            eprintln!("[NASO_ACCEPT] CALL #{}: accept() succeeded", count);
+            // Set client socket to blocking mode for synchronous FFI
+            let _ = stream.set_nonblocking(false);
+            let mut table = fd_table().lock().unwrap();
+            let stream_fd = table.insert_stream(stream);
+            eprintln!("[NASO_ACCEPT] CALL #{}: inserted stream_fd={}", count, stream_fd);
+            let out_slice = unsafe { std::slice::from_raw_parts_mut(out, 2) };
+            out_slice[0] = listener_fd;
+            out_slice[1] = stream_fd;
+            eprintln!("[NASO_ACCEPT] CALL #{}: wrote out[0]={}, out[1]={}", count, out_slice[0], out_slice[1]);
+            1
         }
         Err(e) => {
-            eprintln!("naso_tcp_accept CALL #{}: clone error: {:?}", count, e);
+            eprintln!("[NASO_ACCEPT] CALL #{}: accept error: {:?}", count, e);
             0
         }
     }
@@ -2684,7 +2693,12 @@ mod naso_async_runtime_ffi {
     /// This should be called once at startup before any other async operations.
     #[unsafe(no_mangle)]
     pub extern "C" fn naso_async_init_new() -> u64 {
-        naso_async_runtime_init_v2()
+        let result = naso_async_runtime_init_v2();
+        // Set the accept callback for the async runtime
+        if result != 0 {
+            naso_async_runtime::set_accept_callback(naso_tcp_accept_fd);
+        }
+        result
     }
 
     /// Submit an async read operation using the new runtime
@@ -2787,13 +2801,53 @@ mod naso_async_runtime_ffi {
         naso_check_accept_completion_v2(listener_fd)
     }
 
-    /// Start a dedicated accept thread for a listener (gVisor-compatible)
+    /// Accept one connection on a listener fd using the fd_table's TcpListener.
+/// Returns the new stream fd, or 0 on failure/error.
+/// This uses the fd_table's TcpListener for reliable accept (works on gVisor).
+#[unsafe(no_mangle)]
+pub extern "C" fn naso_tcp_accept_fd(listener_fd: u64) -> u64 {
+    eprintln!("[NASO_FFI] naso_tcp_accept_fd called for listener_fd={}", listener_fd);
+    let mut table = fd_table().lock().unwrap();
+    eprintln!("[NASO_FFI] naso_tcp_accept_fd: table.listeners.keys() = {:?}", table.listeners.keys().collect::<Vec<_>>());
+    let Some(listener) = table.listeners.get(&listener_fd) else {
+        eprintln!("[NASO_FFI] naso_tcp_accept_fd: Listener {} not found in table", listener_fd);
+        return 0;
+    };
+    eprintln!("[NASO_FFI] naso_tcp_accept_fd: found listener, cloning");
+    let listener_clone = match listener.try_clone() {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("[NASO_FFI] naso_tcp_accept_fd: failed to clone listener: {:?}", e);
+            return 0;
+        }
+    };
+    drop(table);
+    eprintln!("[NASO_FFI] naso_tcp_accept_fd: calling accept() on clone");
+    
+    match listener_clone.accept() {
+        Ok((stream, _addr)) => {
+            eprintln!("[NASO_FFI] naso_tcp_accept_fd: accept() succeeded");
+            // Set stream to blocking mode for synchronous use
+            let _ = stream.set_nonblocking(false);
+            let mut table = fd_table().lock().unwrap();
+            let stream_fd = table.insert_stream(stream);
+            eprintln!("[NASO_FFI] naso_tcp_accept_fd: accepted stream_fd={} on listener_fd={}", stream_fd, listener_fd);
+            stream_fd
+        }
+        Err(e) => {
+            eprintln!("[NASO_FFI] naso_tcp_accept_fd: accept error: {:?}", e);
+            0
+        }
+    }
+}
+
+/// Start a dedicated accept thread for a listener (gVisor-compatible)
     ///
     /// This bypasses gVisor's epoll listener bug by using blocking accept in a separate thread.
     /// Returns 1 on success, 0 on failure.
     #[unsafe(no_mangle)]
     pub extern "C" fn naso_start_accept_thread_new(listener_fd: u64) -> u64 {
-        naso_start_accept_thread(listener_fd)
+        naso_async_runtime::naso_start_accept_thread(listener_fd)
     }
 }
 

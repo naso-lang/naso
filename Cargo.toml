@@ -20,6 +20,8 @@ members = [
     "crates/naso-ml-framework",
     "crates/naso-embedded-framework",
     "crates/naso-async-runtime",
+    "bench_ffi_direct",
+    "bench_runner",
 ]
 
 [workspace.package]

@@ -16,5 +16,3 @@ naso-ffi = { path = "../crates/naso-ffi", features = ["io-uring", "naso-async-ru
 async-runtime = { path = "../crates/async-runtime" }
 naso_std = { path = "../crates/stdlib" }
 ctrlc = "3.4"
-
-[workspace]

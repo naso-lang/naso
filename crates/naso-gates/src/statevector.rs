@@ -923,7 +923,7 @@ impl Gate {
             Gate::Rxx(theta) => {
                 let c = (theta / 2.0).cos();
                 let s = (theta / 2.0).sin();
-                for (index, amp) in source.iter().enumerate() {
+                for (index, _amp) in source.iter().enumerate() {
                     let b0 = (index & cbit) != 0;
                     let b1 = (index & tbit) != 0;
                     let idx00 = index & !cbit & !tbit;
@@ -947,7 +947,7 @@ impl Gate {
             Gate::Ryy(theta) => {
                 let c = (theta / 2.0).cos();
                 let s = (theta / 2.0).sin();
-                for (index, amp) in source.iter().enumerate() {
+                for (index, _amp) in source.iter().enumerate() {
                     let b0 = (index & cbit) != 0;
                     let b1 = (index & tbit) != 0;
                     let idx00 = index & !cbit & !tbit;

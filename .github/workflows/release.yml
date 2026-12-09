@@ -65,11 +65,11 @@ jobs:
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: |
           sudo apt-get update
-          # Install LLVM from official LLVM apt repo for complete optimization passes
+          # Install LLVM 15 from official LLVM apt repo (compiler needs LLVM 15 via inkwell llvm15-0)
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
-          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-17 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-15 main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
-          sudo apt-get install -y libclang-dev llvm-17-dev libpolly-17-dev pkg-config libssl-dev
+          sudo apt-get install -y libclang-dev llvm-15-dev libpolly-15-dev pkg-config libssl-dev
 
       - name: Install system dependencies (macOS)
         if: matrix.target == 'aarch64-apple-darwin'

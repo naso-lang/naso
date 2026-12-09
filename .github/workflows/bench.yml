@@ -14,13 +14,13 @@ jobs:
       - name: Install LLVM and dependencies
         run: |
           sudo apt-get update
-          # Install LLVM from official LLVM apt repo for complete optimization passes
+          # Install LLVM 15 from official LLVM apt repo (compiler needs LLVM 15 via inkwell llvm15-0)
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
-          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-17 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-15 main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
-          sudo apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev liburing-dev
-          echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
-          echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
+          sudo apt-get install -y llvm-15 clang-15 lld-15 libpolly-15-dev liburing-dev
+          echo "LLVM_SYS_150_PREFIX=/usr/lib/llvm-15" >> $GITHUB_ENV
+          echo "LLVM_CONFIG=/usr/bin/llvm-config-15" >> $GITHUB_ENV
       - name: Cache cargo
         uses: actions/cache@v4
         with:

@@ -49,18 +49,18 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          # Install LLVM from official LLVM apt repo for complete optimization passes
+          # Install LLVM 15 from official LLVM apt repo (compiler needs LLVM 15 via inkwell llvm15-0)
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
-          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-17 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-15 main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
           sudo apt-get install -y \
             pkg-config \
             libssl-dev \
             liburing-dev \
-            llvm-17-dev \
-            clang-17 \
-            lld-17 \
-            libpolly-17-dev
+            llvm-15-dev \
+            clang-15 \
+            lld-15 \
+            libpolly-15-dev
 
       - name: Install system dependencies (macOS)
         if: runner.os == 'macOS'

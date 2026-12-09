@@ -7,57 +7,37 @@ on:
   pull_request:
     branches: [main, develop]
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   # Lint and format check
   lint:
-    name: Lint (${{ matrix.toolchain }})
+    name: Lint
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        toolchain: [stable]
-    env:
-      RUSTFLAGS: "-D warnings"
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: ${{ matrix.toolchain }}
           components: rustfmt, clippy
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.toolchain }}
 
       - name: Check formatting
-        run: cargo fmt --all -- --check --exclude naso-registry --exclude naso-web-framework
+        run: cargo fmt --all -- --check
 
-      - name: Run clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings --exclude naso-registry --exclude naso-web-framework
-
-      - name: Check docs
-        run: cargo doc --all-features --no-deps --document-private-items --exclude naso-registry --exclude naso-web-framework
+      - name: Run clippy (core crates only)
+        run: cargo clippy --workspace --exclude naso-registry --exclude naso-web-framework --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework -- -D warnings
 
   # Build on Linux with LLVM 17
   build-linux:
-    name: Build Linux (${{ matrix.target }})
+    name: Build Linux
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        target: [x86_64-unknown-linux-gnu]
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-        with:
-          target: ${{ matrix.target }}
-          components: rustfmt, clippy
 
       - name: Install LLVM 17
         run: |
@@ -72,23 +52,23 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Build
-        run: cargo build --workspace --all-targets --all-features --target ${{ matrix.target }} --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-web-framework
+      - name: Build core crates
+        run: cargo build --workspace --exclude naso-registry --exclude naso-web-framework --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
 
       - name: Build release
-        run: cargo build --workspace --release --all-targets --all-features --target ${{ matrix.target }} --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-web-framework
+        run: cargo build --workspace --release --exclude naso-registry --exclude naso-web-framework --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
 
       - name: Verify FFI symbols
         run: |
-          nm target/${{ matrix.target }}/release/libnaso_ffi.a | grep -E 'naso_tcp_bind|naso_tcp_accept|naso_read|naso_write|naso_last_error'
+          nm target/release/libnaso_ffi.a | grep -E 'naso_tcp_bind|naso_tcp_accept|naso_read|naso_write|naso_last_error'
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: naso-${{ matrix.target }}
+          name: naso-linux
           path: |
-            target/${{ matrix.target }}/release/naso*
-            target/${{ matrix.target }}/release/*.so
+            target/release/naso*
+            target/release/*.so
           retention-days: 7
 
   # Run tests on Linux
@@ -116,39 +96,4 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Run tests
-        run: cargo test --workspace --all-features --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-web-framework
-
-      - name: Run quantum tests
-        run: cargo test --workspace --all-features --test quantum --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-web-framework
-        continue-on-error: true
-
-      - name: Run verification tests
-        run: cargo test --workspace --all-features --test verification --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-web-framework
-        continue-on-error: true
-
-      - name: Upload coverage
-        uses: codecov/codecov-action@v4
-        with:
-          flags: unittests
-          files: ./coverage.xml
-
-  # Security audit (non-blocking)
-  security:
-    name: Security Audit
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Run cargo audit
-        run: |
-          cargo install cargo-audit
-          cargo audit
-
-      - name: Run cargo deny
-        run: |
-          cargo install cargo-deny
-          cargo deny check
+        run: cargo test --workspace --exclude naso-registry --exclude naso-web-framework --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework

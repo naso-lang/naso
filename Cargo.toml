@@ -84,6 +84,3 @@ codegen-units = 1
 
 [profile.release.package.nasoc-wasm]
 opt-level = "s"
-
-[patch.crates-io]
-mio = { git = "https://github.com/tokio-rs/mio", rev = "0.8.10" }

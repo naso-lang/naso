@@ -20,7 +20,6 @@ console_error_panic_hook = { version = "0.1", optional = true }
 wasm-bindgen-futures = "0.4"
 getrandom = { version = "0.2", features = ["js"] }
 web-sys = { version = "0.3", features = ["console"] }
-mio = { version = "0.8", features = ["os-poll", "net", "os-ext"], optional = true }
 
 [dev-dependencies]
 wasm-bindgen-test = "0.3"

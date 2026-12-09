@@ -185,6 +185,10 @@ jobs:
       - name: Install LLVM 17
         run: |
           sudo apt-get update
+          # Install LLVM from official LLVM apt repo for complete optimization passes
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
+          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-17 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
           sudo apt-get install -y llvm-17-dev libpolly-17-dev clang-17
           # `llvm-config-17` finds its own prefix; llvm-sys looks for `llvm-config`.
           echo "/usr/lib/llvm-17/bin" >> "$GITHUB_PATH"

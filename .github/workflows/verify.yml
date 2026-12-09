@@ -160,7 +160,7 @@ jobs:
         working-directory: .
       
       - name: Check with clippy
-        run: cargo clippy --all-targets --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend -- -D warnings
+        run: cargo clippy --workspace --all-targets --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend -- -D warnings
         working-directory: .
 
       - name: Check formatting

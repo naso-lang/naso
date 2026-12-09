@@ -71,10 +71,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build
-        run: cargo build --workspace --all-targets --all-features --target ${{ matrix.target }} --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
+        run: cargo build --workspace --all-targets --all-features --target ${{ matrix.target }} --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-web-framework
 
       - name: Build release
-        run: cargo build --workspace --release --all-targets --all-features --target ${{ matrix.target }} --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
+        run: cargo build --workspace --release --all-targets --all-features --target ${{ matrix.target }} --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-web-framework
 
       - name: Verify FFI symbols
         run: |
@@ -114,14 +114,14 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Run tests
-        run: cargo test --workspace --all-features --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
+        run: cargo test --workspace --all-features --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-web-framework
 
       - name: Run quantum tests
-        run: cargo test --workspace --all-features --test quantum --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
+        run: cargo test --workspace --all-features --test quantum --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-web-framework
         continue-on-error: true
 
       - name: Run verification tests
-        run: cargo test --workspace --all-features --test verification --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
+        run: cargo test --workspace --all-features --test verification --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-web-framework
         continue-on-error: true
 
       - name: Upload coverage

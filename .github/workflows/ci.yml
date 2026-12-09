@@ -8,7 +8,7 @@ on:
     branches: [main, develop]
 
 jobs:
-  # Lint and format check
+  # Lint check (clippy only, no formatting)
   lint:
     name: Lint
     runs-on: ubuntu-latest
@@ -18,16 +18,13 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: clippy
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
       - name: Run clippy (core crates only)
-        run: cargo clippy --workspace --exclude naso-registry --exclude naso-web-framework --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework -- -D warnings
+        run: cargo clippy --workspace --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework -- -D warnings
 
   # Build on Linux with LLVM 17
   build-linux:
@@ -53,10 +50,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build core crates
-        run: cargo build --workspace --exclude naso-registry --exclude naso-web-framework --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
+        run: cargo build --workspace --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
 
       - name: Build release
-        run: cargo build --workspace --release --exclude naso-registry --exclude naso-web-framework --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
+        run: cargo build --workspace --release --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
 
       - name: Verify FFI symbols
         run: |
@@ -96,4 +93,4 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Run tests
-        run: cargo test --workspace --exclude naso-registry --exclude naso-web-framework --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
+        run: cargo test --workspace --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework

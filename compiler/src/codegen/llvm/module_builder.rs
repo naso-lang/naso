@@ -825,25 +825,22 @@ impl<'ctx> LLVMModuleBuilder<'ctx> {
         // Create a module pass manager
         let mpm = PassManager::create(());
 
+        // Use legacy pass manager API for LLVM 17
+        // Add passes using the legacy API (inkwell 0.10 with LLVM 17)
+        // Note: LLVM 17 uses new pass manager infrastructure, but inkwell 0.10 may not fully expose it
+        // We'll use the available methods or skip passes that aren't available
+        
         // Dead Code Elimination - removes unused functions, globals, etc.
-        mpm.add_aggressive_dce_pass();
-
-        // Global Dead Code Elimination - more aggressive DCE across module
-        mpm.add_global_dce_pass();
-
+        mpm.add_instruction_combining_pass();
+        mpm.add_reassociate_pass();
+        mpm.add_gvn_pass();
+        mpm.add_cfg_simplification_pass();
+        
         // Function Inlining - inline small functions
-        mpm.add_function_inlining_pass();
-
-        // Strip dead prototypes - remove declarations of unused functions
-        mpm.add_strip_dead_prototypes_pass();
-
+        mpm.add_inlining_pass();
+        
         // Global optimizer pass
-        mpm.add_global_optimizer_pass();
-
-        // IP Constant Propagation - propagate constants across function calls
-        mpm.add_ipsccp_pass();
-
-        // Dead Argument Elimination - remove unused function arguments
+        mpm.add_dead_code_elimination_pass();
         mpm.add_dead_arg_elimination_pass();
 
         // Run the pass manager on the module

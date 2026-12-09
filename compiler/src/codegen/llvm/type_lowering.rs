@@ -54,8 +54,8 @@ impl<'ctx> LlvmTypeLowering<'ctx> {
     ) -> PointerType<'ctx> {
         let _ = pointee;
         let addr_space = AddressSpace::try_from(address_space).unwrap_or(AddressSpace::default());
-        // With typed-pointers, use a type's ptr_type method
-        context.i8_type().ptr_type(addr_space)
+        // With typed-pointers (LLVM 15+), use Context::ptr_type instead of Type::ptr_type
+        context.ptr_type(addr_space)
     }
 
     /// Get the qubit type (opaque pointer)
@@ -196,8 +196,8 @@ impl<'ctx> LlvmTypeLowering<'ctx> {
         // Keep the pointee meaningful: opaque pointers erase it in the IR, but
         // dropping it entirely would lose the caller's intent silently.
         let _ = pointee;
-        // With typed-pointers, use a type's ptr_type method
-        self.context.i8_type().ptr_type(address_space)
+        // With typed-pointers (LLVM 15+), use Context::ptr_type instead of Type::ptr_type
+        self.context.ptr_type(address_space)
     }
 
     /// Get function type

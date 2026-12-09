@@ -75,7 +75,7 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
         let context = value_builder.type_lowering().context();
         let trampoline_fn_type = context.void_type().fn_type(
             &[inkwell::types::BasicMetadataTypeEnum::PointerType(
-                context.i8_type().ptr_type(AddressSpace::default()),
+                context.ptr_type(AddressSpace::default()),
             )],
             false,
         );

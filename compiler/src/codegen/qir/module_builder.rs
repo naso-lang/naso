@@ -181,7 +181,7 @@ impl<'ctx> QIRModuleBuilder<'ctx> {
         let builder = llvm_context.create_builder();
 
         // QIR types
-        let qubit_type = llvm_context.i8_type().ptr_type(AddressSpace::from(0));
+        let qubit_type = llvm_context.ptr_type(AddressSpace::from(0));
         let result_type = llvm_context.bool_type();
 
         let profile = QirProfile::new(QirProfileKind::Base);

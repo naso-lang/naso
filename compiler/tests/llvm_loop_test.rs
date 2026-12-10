@@ -236,6 +236,7 @@ fn build_loop_ir() -> String {
         // `synthetic_single_function`: a `[statements]`-shaped module describes one
         // function, and this is what it is.
         functions: vec![],
+        type_definitions: vec![],
     };
 
     lower_schedule_tree(

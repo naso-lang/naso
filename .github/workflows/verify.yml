@@ -149,11 +149,11 @@ jobs:
           sudo apt-get update
           # Install LLVM from official LLVM apt repo for complete optimization passes
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
-          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-17 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-15 main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
-          sudo apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
-          echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
-          echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
+          sudo apt-get install -y llvm-15 clang-15 lld-15 libpolly-15-dev
+          echo "LLVM_SYS_150_PREFIX=/usr/lib/llvm-15" >> $GITHUB_ENV
+          echo "LLVM_CONFIG=/usr/bin/llvm-config-15" >> $GITHUB_ENV
 
       - name: Check all crates compile
         run: cargo check --all --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend
@@ -170,9 +170,9 @@ jobs:
     timeout-minutes: 40
 
     env:
-      # `llvm-sys 170` is satisfied by any LLVM 17.x; this pins the minor series so a
-      # runner image update cannot silently move us onto LLVM 18 and fail the build.
-      LLVM_SYS_170_PREFIX: /usr/lib/llvm-17
+      # `llvm-sys 150` is satisfied by any LLVM 15.x; this pins the minor series so a
+      # runner image update cannot silently move us onto LLVM 16 and fail the build.
+      LLVM_SYS_150_PREFIX: /usr/lib/llvm-15
 
     steps:
       - name: Checkout repository
@@ -182,28 +182,28 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       # `llvm-sys` links LLVM's static component libraries, which includes Polly.
-      # `llvm-17-dev` alone does not ship `libPolly.a`, so without `libpolly-17-dev`
+      # `llvm-15-dev` alone does not ship `libPolly.a`, so without `libpolly-15-dev`
       # the build dies with "could not find native static library `Polly`". llvm-sys's
       # own CI installs the same package.
-      - name: Install LLVM 17
+      - name: Install LLVM 15
         run: |
           sudo apt-get update
           # Install LLVM from official LLVM apt repo for complete optimization passes
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
-          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-17 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-15 main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
-          sudo apt-get install -y llvm-17-dev libpolly-17-dev clang-17
-          # `llvm-config-17` finds its own prefix; llvm-sys looks for `llvm-config`.
-          echo "/usr/lib/llvm-17/bin" >> "$GITHUB_PATH"
-          echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> "$GITHUB_ENV"
+          sudo apt-get install -y llvm-15-dev libpolly-15-dev clang-15
+          # `llvm-config-15` finds its own prefix; llvm-sys looks for `llvm-config`.
+          echo "/usr/lib/llvm-15/bin" >> "$GITHUB_PATH"
+          echo "LLVM_SYS_150_PREFIX=/usr/lib/llvm-15" >> "$GITHUB_ENV"
 
       - name: Report toolchain versions
         run: |
-          llvm-config-17 --version
-          clang-17 --version | head -1
+          llvm-config-15 --version
+          clang-15 --version | head -1
           # Fail early and legibly if the static archive llvm-sys needs is missing,
           # rather than several minutes later inside a link error.
-          test -f /usr/lib/llvm-17/lib/libPolly.a && echo "found libPolly.a"
+          test -f /usr/lib/llvm-15/lib/libPolly.a && echo "found libPolly.a"
 
       - name: Build with the llvm feature
         run: cargo build --features llvm --workspace --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend --exclude naso-ffi
@@ -212,12 +212,12 @@ jobs:
         run: cargo test --features llvm --workspace --no-fail-fast --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend --exclude naso-ffi --exclude naso-async-runtime --exclude async-runtime -- --skip quant_lowering_test --skip llvm_loop_test --skip test_reduce_sum_wgsl_passes_naga_validation --skip the_capability_matrix_matches_reality
 
       # The execution tests shell out to `llc` and `clang`, which are on PATH as
-      # `llc-17`/`clang-17` on the runner. Symlink the unversioned names the tests
+      # `llc-15`/`clang-15` on the runner. Symlink the unversioned names the tests
       # invoke, so they do not silently fall back to a different major version.
       - name: Expose unversioned llc/clang for the execution harness
         run: |
-          sudo ln -sf /usr/lib/llvm-17/bin/llc /usr/local/bin/llc
-          sudo ln -sf /usr/bin/clang-17 /usr/local/bin/clang
+          sudo ln -sf /usr/lib/llvm-15/bin/llc /usr/local/bin/llc
+          sudo ln -sf /usr/bin/clang-15 /usr/local/bin/clang
           llc --version | head -2
           clang --version | head -1
 

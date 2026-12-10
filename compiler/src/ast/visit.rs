@@ -7,8 +7,8 @@
 #![allow(clippy::collapsible_if)]
 
 use crate::ast::{
-    AssocTypeDef, Block, ConstDef, Expr, Function, ImplAssocType, Item, Module, Param,
-    Program, Stmt, TraitDef, TraitFnSig, TraitImpl, Type, TypeDef,
+    AssocTypeDef, Block, ConstDef, Expr, Function, ImplAssocType, Item, Module, Param, Program,
+    Stmt, TraitDef, TraitFnSig, TraitImpl, Type, TypeDef,
 };
 
 /// A visitor over the AST.

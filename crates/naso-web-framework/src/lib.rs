@@ -10,42 +10,36 @@
 //! - Middleware system
 
 use axum::{
-    extract::{State, Request, Path, Query},
-    http::{StatusCode, HeaderMap},
-    response::{IntoResponse, Response, Json},
-    routing::{get, post, put, delete, patch},
     Router,
+    extract::{Path, Query, Request, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Json, Response},
+    routing::{delete, get, patch, post, put},
 };
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::sync::RwLock;
-use tower::{ServiceBuilder, Layer};
-use tower_http::{cors::CorsLayer, trace::TraceLayer, compression::CompressionLayer, timeout::TimeoutLayer};
-use tracing::{info, warn, error, instrument};
+use tower::{Layer, ServiceBuilder};
+use tower_http::{
+    compression::CompressionLayer, cors::CorsLayer, timeout::TimeoutLayer, trace::TraceLayer,
+};
+use tracing::{error, info, instrument, warn};
 use uuid::Uuid;
-use chrono::Utc;
 
-pub mod app;
-pub mod router;
-pub mod controller;
-pub mod middleware;
-pub mod orm;
-pub mod template;
-pub mod auth;
-pub mod websocket;
-pub mod error;
-pub mod form;
-pub mod validation;
-pub mod migration;
-pub mod cli;
+// pub mod error;
+// pub mod form;
+// pub mod validation;
+// pub mod migration;
+// pub mod cli; // bin file exists at src/bin/cli.rs
 
-use app::App;
-use router::Router as NasoRouter;
-use middleware::Middleware;
-use error::AppError;
-use cli::WebCli;
+// use app::App;
+// use router::Router as NasoRouter;
+// use middleware::Middleware;
+// use error::AppError;
+// use cli::WebCli;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -142,30 +136,47 @@ impl WebApp {
     pub fn add_controller<C: Controller + 'static>(mut self, controller: C) -> Self {
         let name = controller.name().to_string();
         let routes = controller.routes();
-        self.inner.write().controllers.insert(name, Box::new(controller));
+        self.inner
+            .write()
+            .controllers
+            .insert(name, Box::new(controller));
         self.inner.write().routes.extend(
-            routes.into_iter().map(|r| (format!("{}:{}", r.method, r.path), r))
+            routes
+                .into_iter()
+                .map(|r| (format!("{}:{}", r.method, r.path), r)),
         );
         self
     }
 
-    pub fn route(mut self, path: &str, method: http::Method, handler: Box<dyn RouteHandler>) -> Self {
+    pub fn route(
+        mut self,
+        path: &str,
+        method: http::Method,
+        handler: Box<dyn RouteHandler>,
+    ) -> Self {
         self.inner.write().routes.insert(
             format!("{}:{}", method, path),
-            RouteEntry { path: path.to_string(), method, handler }
+            RouteEntry {
+                path: path.to_string(),
+                method,
+                handler,
+            },
         );
         self
     }
 
     pub async fn run(self) -> Result<(), AppError> {
         let router = self.build_axum_router().await?;
-        
-        let listener = tokio::net::TcpListener::bind(
-            format!("{}:{}", self.config.host, self.config.port)
-        ).await?;
 
-        info!("Naso web server listening on {}:{}", self.config.host, self.config.port);
-        
+        let listener =
+            tokio::net::TcpListener::bind(format!("{}:{}", self.config.host, self.config.port))
+                .await?;
+
+        info!(
+            "Naso web server listening on {}:{}",
+            self.config.host, self.config.port
+        );
+
         axum::serve(listener, router).await?;
         Ok(())
     }
@@ -190,7 +201,9 @@ impl WebApp {
             .layer(TraceLayer::new_for_http())
             .layer(CorsLayer::permissive())
             .layer(CompressionLayer::new())
-            .layer(TimeoutLayer::new(std::time::Duration::from_secs(self.config.request_timeout_secs)));
+            .layer(TimeoutLayer::new(std::time::Duration::from_secs(
+                self.config.request_timeout_secs,
+            )));
 
         Ok(router_with_middleware)
     }
@@ -232,7 +245,10 @@ impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, error_message) = match &self {
             AppError::NotFound(msg) => (StatusCode::NOT_FOUND, msg.clone()),
-            AppError::Database(_) => (StatusCode::INTERNAL_SERVER_ERROR, "Database error".to_string()),
+            AppError::Database(_) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Database error".to_string(),
+            ),
             AppError::Internal(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg.clone()),
             _ => (StatusCode::BAD_REQUEST, self.to_string()),
         };

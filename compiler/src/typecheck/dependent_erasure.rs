@@ -8,8 +8,7 @@ use crate::ast::{Attribute, AttributeArg, Literal, Type};
 use std::collections::HashMap;
 
 /// Erasure mode for dependent types
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ErasureMode {
     /// Erase all proof terms completely (unsafe, fastest)
     EraseAll,

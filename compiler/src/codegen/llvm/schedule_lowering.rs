@@ -116,29 +116,6 @@ pub fn lower_schedule_tree_into<'ctx>(
 ) -> CodegenResult<()> {
     let llvm_context = ctx.llvm_context();
     
-    // Extract module and use it for register_module_globals and abi_guard in a limited scope
-    // The borrow of module_builder ends at the end of this block
-    {
-        let module = {
-            let mb = module_builder.as_deref_mut().expect("module_builder must be provided when lowering with async");
-            mb.module_mut()
-        };
-        
-        // Register module globals
-        value_builder.register_module_globals(module)?;
-        
-        // Emit ABI guard
-        crate::codegen::llvm::abi_guard::emit_abi_guard(
-            value_builder.type_lowering(),
-            module,
-            function,
-            value_builder.builder(),
-            abi,
-        )?;
-    } // module_builder borrow ends here
-    
-    // module_builder is now available to move to ScheduleLowering
-
     // Create entry block
     let entry = llvm_context.append_basic_block(function, "entry");
     value_builder.builder().position_at_end(entry);
@@ -258,6 +235,17 @@ pub fn lower_schedule_tree_into<'ctx>(
         }
     }
 
+    // Extract module before emitting ABI guard (needed for declare_violation_runtime)
+    let module = {
+        let mb_ptr = module_builder
+            .as_deref_mut()
+            .expect("module_builder must be provided when lowering with async")
+            as *mut LLVMModuleBuilder<'ctx>;
+        // SAFETY: We're just reading the module field, no mutation
+        unsafe { (*mb_ptr).module() }
+    };
+    // borrow ends here
+
     // The ABI BOUNDARY CHECK, emitted after the arguments are bound and before any
     // tensor element is loaded or stored.
     //
@@ -270,20 +258,14 @@ pub fn lower_schedule_tree_into<'ctx>(
     // open and unterminated, so `ScheduleLowering` appends the body into it. A module
     // with no tensor parameter emits nothing here and the builder stays in `entry`, so
     // a scalar-only kernel's block structure is unchanged.
-    // abi_guard already called above with module from module_builder
+    crate::codegen::llvm::abi_guard::emit_abi_guard(
+        value_builder.type_lowering(),
+        module,
+        function,
+        value_builder.builder(),
+        abi,
+    )?;
 
-    // Create schedule lowering context - extract module using a raw pointer approach
-    // to completely separate the borrow from the move
-    let module = {
-        let mb_ptr = module_builder
-            .as_deref_mut()
-            .expect("module_builder must be provided when lowering with async")
-            as *mut LLVMModuleBuilder<'ctx>;
-        // SAFETY: We're just reading the module field, no mutation
-        unsafe { (*mb_ptr).module() }
-    };
-    // borrow ends here
-    
     let mut lowering = ScheduleLowering::new(
         value_builder,
         module,

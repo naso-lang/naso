@@ -75,7 +75,8 @@ const RESULT_GLOBAL: &str = "result";
 /// LLVM toolchain prefix. The suite is run with `LLVM_SYS_170_PREFIX` set; falling back
 /// to bare names lets it work when the tools are simply on `PATH`.
 fn tool(name: &str) -> String {
-    match std::env::var("LLVM_SYS_170_PREFIX") {
+    // Check both LLVM 15 and LLVM 17 prefixes for compatibility
+    match std::env::var("LLVM_SYS_150_PREFIX").or_else(|_| std::env::var("LLVM_SYS_170_PREFIX")) {
         Ok(prefix) if !prefix.is_empty() => format!("{prefix}/bin/{name}"),
         _ => name.to_string(),
     }

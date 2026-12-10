@@ -79,7 +79,8 @@ use naso_compiler::codegen::llvm::abi_guard::{NASO_ABI_EXIT_NULL, NASO_ABI_EXIT_
 
 /// LLVM toolchain prefix; falls back to bare names when the tools are only on `PATH`.
 fn tool(name: &str) -> String {
-    match std::env::var("LLVM_SYS_170_PREFIX") {
+    // Check both LLVM 15 and LLVM 17 prefixes for compatibility
+    match std::env::var("LLVM_SYS_150_PREFIX").or_else(|_| std::env::var("LLVM_SYS_170_PREFIX")) {
         Ok(prefix) if !prefix.is_empty() => format!("{prefix}/bin/{name}"),
         _ => name.to_string(),
     }

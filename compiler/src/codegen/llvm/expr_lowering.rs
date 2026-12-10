@@ -1707,9 +1707,10 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                         return Ok(ptr.into());
                     }
                 } else if let BasicTypeEnum::IntType(_) = source_ty {
-                    // Integer to pointer cast (e.g., `0 as *u8` or `ptr as *u8`)
-                    // width=64 indicates a pointer target on 64-bit systems
-                    if width.map(|w| w == 64u8).unwrap_or(false) || width.is_none() {
+                    // Integer to pointer cast (e.g., `0 as *u8` or `ptr as *u8`).
+                    // `width=None` indicates a pointer-sized target; explicit `width=64`
+                    // is an integer cast to i64, not a pointer.
+                    if width.is_none() {
                         let builder = self.value_builder.builder();
                         let i8_type = self.value_builder.type_lowering().int_type(crate::codegen::abi::IntWidth::I8);
                         let ptr_type = self.value_builder.type_lowering().context().ptr_type(AddressSpace::default());

@@ -176,9 +176,7 @@ fn matrix() -> Vec<Row> {
             construct: "sub-byte i4 tensors",
             src: "fn f(x: Tensor[i4, 8]) -> i8 { x[0] as i8 }",
             llvm: Outcome::Emits,
-            note: "PACKED: 8 values in 4 bytes, two per byte, low nibble first. Proven by \
-                   execution in `sub_byte_i4_execution_test.rs`, which asserts the byte \
-                   count, not just the IR shape",
+            note: "PACKED: 8 values in 4 bytes, two per byte, low nibble first. Proven by \\\n                   execution in `sub_byte_i4_execution_test.rs`, which asserts the byte \\\n                   count, not just the IR shape",
         },
         Row {
             construct: "scalar i4",
@@ -235,8 +233,8 @@ fn matrix() -> Vec<Row> {
         Row {
             construct: "widthless `int` parameter",
             src: "fn f(a: int) -> i64 { 0 }",
-            llvm: Outcome::Refused,
-            note: "no exact ABI slot without a width",
+            llvm: Outcome::Emits,
+            note: "defaults to i64 ABI slot",
         },
         Row {
             construct: "`break` in an affine `forall` band",

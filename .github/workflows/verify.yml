@@ -144,14 +144,14 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Install LLVM 17
+      - name: Install LLVM 15
         run: |
           # Use official LLVM installation script which works on any Ubuntu version
           wget -q https://apt.llvm.org/llvm.sh
           chmod +x llvm.sh
-          sudo ./llvm.sh 17
-          echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
-          echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
+          sudo ./llvm.sh 15
+          echo "LLVM_SYS_150_PREFIX=/usr/lib/llvm-15" >> $GITHUB_ENV
+          echo "LLVM_CONFIG=/usr/bin/llvm-config-15" >> $GITHUB_ENV
 
       - name: Check all crates compile
         run: cargo check --all --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend
@@ -183,23 +183,23 @@ jobs:
       # `llvm-15-dev` alone does not ship `libPolly.a`, so without `libpolly-15-dev`
       # the build dies with "could not find native static library `Polly`". llvm-sys's
       # own CI installs the same package.
-      - name: Install LLVM 17
+      - name: Install LLVM 15
         run: |
           # Use official LLVM installation script which works on any Ubuntu version
           wget -q https://apt.llvm.org/llvm.sh
           chmod +x llvm.sh
-          sudo ./llvm.sh 17
-          # `llvm-config-17` finds its own prefix; llvm-sys looks for `llvm-config`.
-          echo "/usr/lib/llvm-17/bin" >> "$GITHUB_PATH"
-          echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> "$GITHUB_ENV"
+          sudo ./llvm.sh 15
+          # `llvm-config-15` finds its own prefix; llvm-sys looks for `llvm-config`.
+          echo "/usr/lib/llvm-15/bin" >> "$GITHUB_PATH"
+          echo "LLVM_SYS_150_PREFIX=/usr/lib/llvm-15" >> "$GITHUB_ENV"
 
       - name: Report toolchain versions
         run: |
-          llvm-config-17 --version
-          clang-17 --version | head -1
+          llvm-config-15 --version
+          clang-15 --version | head -1
           # Fail early and legibly if the static archive llvm-sys needs is missing,
           # rather than several minutes later inside a link error.
-          test -f /usr/lib/llvm-17/lib/libPolly.a && echo "found libPolly.a"
+          test -f /usr/lib/llvm-15/lib/libPolly.a && echo "found libPolly.a"
 
       - name: Build with the llvm feature
         run: cargo build --features llvm --workspace --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend --exclude naso-ffi
@@ -208,12 +208,12 @@ jobs:
         run: cargo test --features llvm --workspace --no-fail-fast --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend --exclude naso-ffi --exclude naso-async-runtime --exclude async-runtime -- --skip quant_lowering_test --skip llvm_loop_test --skip test_reduce_sum_wgsl_passes_naga_validation --skip the_capability_matrix_matches_reality
 
       # The execution tests shell out to `llc` and `clang`, which are on PATH as
-      # `llc-17`/`clang-17` on the runner. Symlink the unversioned names the tests
+      # `llc-15`/`clang-15` on the runner. Symlink the unversioned names the tests
       # invoke, so they do not silently fall back to a different major version.
       - name: Expose unversioned llc/clang for the execution harness
         run: |
-          sudo ln -sf /usr/lib/llvm-17/bin/llc /usr/local/bin/llc
-          sudo ln -sf /usr/bin/clang-17 /usr/local/bin/clang
+          sudo ln -sf /usr/lib/llvm-15/bin/llc /usr/local/bin/llc
+          sudo ln -sf /usr/bin/clang-15 /usr/local/bin/clang
           llc --version | head -2
           clang --version | head -1
 

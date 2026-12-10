@@ -8,11 +8,12 @@ use indexmap::IndexMap;
 use std::collections::HashSet;
 
 /// Verification level for gradual verification
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum VerificationLevel {
     /// No verification (skip entirely)
     None,
     /// Basic type checking only
+    #[default]
     Basic,
     /// Full verification with SMT solving
     Full,
@@ -20,12 +21,6 @@ pub enum VerificationLevel {
     Proof,
     /// Verification with quantum-classical co-verification
     Quantum,
-}
-
-impl Default for VerificationLevel {
-    fn default() -> Self {
-        VerificationLevel::Basic
-    }
 }
 
 /// Verification configuration per function

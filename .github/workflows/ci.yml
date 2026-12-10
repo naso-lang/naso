@@ -42,8 +42,8 @@ jobs:
       - name: Install LLVM 17
         run: |
           apt-get update && apt-get install -y wget gpg
-          # Use system LLVM from Ubuntu 22.04 default repos (LLVM 14)
-          apt-get install -y llvm clang lld libpolly-dev
+          # Use system LLVM 14 from Ubuntu 22.04 default repos
+          apt-get install -y llvm-14 clang-14 lld-14 libpolly-14-dev
           echo "LLVM_SYS_140_PREFIX=/usr/lib/llvm-14" >> $GITHUB_ENV
           echo "LLVM_CONFIG=/usr/bin/llvm-config-14" >> $GITHUB_ENV
 
@@ -86,8 +86,8 @@ jobs:
       - name: Install LLVM 17
         run: |
           apt-get update && apt-get install -y wget gpg
-          # Use system LLVM from Ubuntu 22.04 default repos (LLVM 14)
-          apt-get install -y llvm clang lld libpolly-dev
+          # Use system LLVM 14 from Ubuntu 22.04 default repos
+          apt-get install -y llvm-14 clang-14 lld-14 libpolly-14-dev
           echo "LLVM_SYS_140_PREFIX=/usr/lib/llvm-14" >> $GITHUB_ENV
           echo "LLVM_CONFIG=/usr/bin/llvm-config-14" >> $GITHUB_ENV
 

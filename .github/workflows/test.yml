@@ -35,15 +35,15 @@ jobs:
       - name: Install system dependencies (Linux)
         run: |
           apt-get update && apt-get install -y wget gpg
-          # Use system LLVM from Ubuntu 22.04 default repos (LLVM 14)
+          # Use system LLVM 14 from Ubuntu 22.04 default repos
           apt-get install -y \
             pkg-config \
             libssl-dev \
             liburing-dev \
-            llvm \
-            clang \
-            lld \
-            libpolly-dev
+            llvm-14 \
+            clang-14 \
+            lld-14 \
+            libpolly-14-dev
 
       - name: Check formatting
         run: cargo fmt --all -- --check

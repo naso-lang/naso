@@ -17,8 +17,8 @@ jobs:
       - name: Install LLVM and dependencies
         run: |
           apt-get update
-          # Use system LLVM from Ubuntu 22.04 default repos (LLVM 14)
-          apt-get install -y llvm clang lld libpolly-dev liburing-dev
+          # Use system LLVM 14 from Ubuntu 22.04 default repos
+          apt-get install -y llvm-14 clang-14 lld-14 libpolly-14-dev liburing-dev
           echo "LLVM_SYS_140_PREFIX=/usr/lib/llvm-14" >> $GITHUB_ENV
           echo "LLVM_CONFIG=/usr/bin/llvm-config-14" >> $GITHUB_ENV
       - name: Cache cargo

@@ -7,17 +7,18 @@ on:
 jobs:
   bench:
     runs-on: ubuntu-latest
+    container: rust:1.85
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
       - name: Install LLVM and dependencies
         run: |
-          # Add LLVM jammy repo for LLVM 17 on Ubuntu 26.04
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
-          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/jammy/ llvm-toolchain-jammy-17 main" | tee /etc/apt/sources.list.d/llvm.list
-          sudo apt-get update
-          sudo apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev liburing-dev
+          apt-get update && apt-get install -y wget gpg software-properties-common
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          ./llvm.sh 17
+          apt-get update
+          apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev liburing-dev
           echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
           echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
       - name: Cache cargo
@@ -41,7 +42,7 @@ jobs:
           echo $! > /tmp/naso.pid
           sleep 3
       - name: Install wrk
-        run: sudo apt-get install -y wrk
+        run: apt-get update && apt-get install -y wrk
       - name: Run wrk benchmark (local)
         run: |
           wrk -t4 -c100 -d10s http://localhost:8096/plaintext

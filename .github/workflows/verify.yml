@@ -135,21 +135,21 @@ jobs:
   build-check:
     name: Build Check (All Crates)
     runs-on: ubuntu-latest
+    container: rust:1.85
     timeout-minutes: 20
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
-
       - name: Install LLVM 17
         run: |
-          # Add LLVM jammy repo for LLVM 17 on Ubuntu 26.04
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
-          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/jammy/ llvm-toolchain-jammy-17 main" | tee /etc/apt/sources.list.d/llvm.list
-          sudo apt-get update
-          sudo apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
+          apt-get update && apt-get install -y wget gpg software-properties-common
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          ./llvm.sh 17
+          apt-get update
+          apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
           echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
           echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
 
@@ -165,6 +165,7 @@ jobs:
   llvm-backend:
     name: LLVM Backend (build, test, execute on CPU)
     runs-on: ubuntu-latest
+    container: rust:1.85
     timeout-minutes: 40
 
     env:
@@ -176,19 +177,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      # `llvm-sys` links LLVM's static component libraries, which includes Polly.
-      # `llvm-17-dev` alone does not ship `libPolly.a`, so without `libpolly-17-dev`
-      # the build dies with "could not find native static library `Polly`". llvm-sys's
-      # own CI installs the same package.
       - name: Install LLVM 17
         run: |
-          # Add LLVM jammy repo for LLVM 17 on Ubuntu 26.04
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
-          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/jammy/ llvm-toolchain-jammy-17 main" | tee /etc/apt/sources.list.d/llvm.list
-          sudo apt-get update
-          sudo apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
+          apt-get update && apt-get install -y wget gpg software-properties-common
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          ./llvm.sh 17
+          apt-get update
+          apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
           echo "/usr/lib/llvm-17/bin" >> "$GITHUB_PATH"
           echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> "$GITHUB_ENV"
 

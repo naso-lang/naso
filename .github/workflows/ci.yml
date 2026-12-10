@@ -36,7 +36,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        run: |
+          apt-get update && apt-get install -y rustc cargo
 
       - name: Install LLVM 17
         run: |
@@ -81,7 +82,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        run: |
+          apt-get update && apt-get install -y rustc cargo
 
       - name: Install LLVM 17
         run: |

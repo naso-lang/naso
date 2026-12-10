@@ -599,7 +599,7 @@ impl<'a> Parser<'a> {
     /// Parse a `fn` item (optionally preceded by `async`).
     pub fn parse_fn(&mut self, attributes: Vec<Attribute>) -> Function {
         let start = self.pos;
-        let _is_async = self.eat(TK::Async);
+        let is_async = self.eat(TK::Async);
         self.expect(TK::Fn);
 
         // Check for reversible modifier
@@ -1061,7 +1061,7 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
-        let _is_async = self.eat(TK::Async);
+        let is_async = self.eat(TK::Async);
         self.expect(TK::Fn);
         let name = self.parse_ident();
         self.expect(TK::LParen);

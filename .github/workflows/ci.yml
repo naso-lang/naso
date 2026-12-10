@@ -31,6 +31,7 @@ jobs:
   build-linux:
     name: Build Linux
     runs-on: ubuntu-latest
+    container: ubuntu:22.04
     steps:
       - uses: actions/checkout@v4
 
@@ -39,10 +40,11 @@ jobs:
 
       - name: Install LLVM 17
         run: |
-          # Use official LLVM installation script which works on any Ubuntu version
-          wget -q https://apt.llvm.org/llvm.sh
-          chmod +x llvm.sh
-          sudo ./llvm.sh 17
+          apt-get update
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
+          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/jammy/ llvm-toolchain-jammy-17 main" | tee /etc/apt/sources.list.d/llvm.list
+          apt-get update
+          apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
           echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
           echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
 
@@ -72,6 +74,7 @@ jobs:
   test-linux:
     name: Test Linux
     runs-on: ubuntu-latest
+    container: ubuntu:22.04
     needs: build-linux
     continue-on-error: true
     steps:
@@ -82,10 +85,11 @@ jobs:
 
       - name: Install LLVM 17
         run: |
-          # Use official LLVM installation script which works on any Ubuntu version
-          wget -q https://apt.llvm.org/llvm.sh
-          chmod +x llvm.sh
-          sudo ./llvm.sh 17
+          apt-get update
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
+          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/jammy/ llvm-toolchain-jammy-17 main" | tee /etc/apt/sources.list.d/llvm.list
+          apt-get update
+          apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
           echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
           echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
 

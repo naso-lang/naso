@@ -34,7 +34,7 @@ use crate::ast::Quantity;
 use crate::codegen::abi::IntWidth;
 use crate::codegen::error::{CodegenError, CodegenResult};
 use crate::codegen::ffi_integration::resolve_symbol;
-use crate::codegen::llvm::module_builder::{LLVMModuleBuilder, CalleeInfo};
+use crate::codegen::llvm::module_builder::{CalleeInfo, LLVMModuleBuilder};
 use crate::codegen::llvm::value_builder::LlvmValueBuilder;
 use crate::ir::pir_types::{BinaryOp, ElemType, FnReturn, ParamKind, PirExpr, UnaryOp};
 use inkwell::AddressSpace;
@@ -139,7 +139,8 @@ pub struct PirExprLowerer<'ctx, 'a> {
     /// module's Naso functions: a prelude intrinsic or a declared `extern`. Those are
     /// called with exactly the arguments the source wrote, one LLVM argument each,
     /// because nothing in this backend declares an `extern` with a length parameter.
-    pub callee_params: Option<&'a HashMap<String, crate::codegen::llvm::module_builder::CalleeInfo>>,
+    pub callee_params:
+        Option<&'a HashMap<String, crate::codegen::llvm::module_builder::CalleeInfo>>,
     /// True while lowering a PIR STATEMENT rather than an expression.
     ///
     /// A statement-position `let` is a binding that outlives its own expression, so it
@@ -164,7 +165,8 @@ pub struct PirExprLowerer<'ctx, 'a> {
     /// stack and let a later `break` outside any loop jump to a dead block.
     pub loop_stack: Vec<LoopTargets<'ctx>>,
     /// Module builder reference for async lowering
-    pub module_builder: Option<&'a mut crate::codegen::llvm::module_builder::LLVMModuleBuilder<'ctx>>,
+    pub module_builder:
+        Option<&'a mut crate::codegen::llvm::module_builder::LLVMModuleBuilder<'ctx>>,
     /// Quantities map for async lowering
     pub quantities: Option<&'a HashMap<String, crate::ast::Quantity>>,
 }
@@ -306,16 +308,21 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
 
     /// Get the field index for a struct type and field name.
     /// Uses a hardcoded mapping for known struct signatures (techempower benchmark structs).
-    fn get_field_index(&self, struct_type: &inkwell::types::StructType<'ctx>, field_name: &str) -> CodegenResult<u32> {
+    fn get_field_index(
+        &self,
+        struct_type: &inkwell::types::StructType<'ctx>,
+        field_name: &str,
+    ) -> CodegenResult<u32> {
         // Get field types to create a signature
-        let field_types: Vec<inkwell::types::BasicTypeEnum<'ctx>> = struct_type.get_field_types().into_iter().collect();
-        
+        let field_types: Vec<inkwell::types::BasicTypeEnum<'ctx>> =
+            struct_type.get_field_types().into_iter().collect();
+
         // Hardcoded mapping for techempower structs based on field type signatures
         // Router: { [4 x %Route], i64 } -> route_count is index 1
         // Request: { i8, [16 x i8], i64 } -> method=0, path=1, path_len=2
         // Response: { i16, i64 } -> status=0, body_len=1
         // Route: { i8, [16 x i8], i64, ptr } -> method=0, path=1, path_len=2, handler=3
-        
+
         // Match by number of fields and field types
         match (field_types.len(), field_name) {
             // Router: 2 fields - array + i64 (route_count is index 1)
@@ -333,7 +340,11 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
             (4, "path") => Ok(1),
             (4, "path_len") => Ok(2),
             (4, "handler") => Ok(3),
-            _ => Err(CodegenError::UnsupportedFeature(format!("Field '{}' not found in struct with {} fields", field_name, field_types.len()))),
+            _ => Err(CodegenError::UnsupportedFeature(format!(
+                "Field '{}' not found in struct with {} fields",
+                field_name,
+                field_types.len()
+            ))),
         }
     }
 
@@ -600,7 +611,7 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                 // passing the callee in the slice -- produces IR that parses, verifies,
                 // and computes the wrong thing. There is no way to catch that by reading
                 // the IR; it is caught by executing the callee and checking the value.
-                
+
                 // For FFI extern calls, convert i64 pointer arguments back to ptr type
                 // Different FFI functions have different signatures:
                 // - naso_tcp_bind(ptr, usize): first arg is pointer
@@ -704,7 +715,7 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                 body,
             } => {
                 let val = self.build_expr(value, quantities)?;
-                
+
                 // Check if this is a tensor struct (from array literal) and bind it for indexing
                 // Tensor structs are { i64, i64 } (ptr, len)
                 if val.get_type().is_struct_type() {
@@ -718,12 +729,12 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                             // First field is a pointer stored as i64, use directly
                             let ptr_val_int = self.value_builder.builder().build_extract_value(struct_val, 0, "tensor_ptr").map_err(|e| CodegenError::InstructionError(e.to_string()))?.into_int_value();
                             let len_val = self.value_builder.builder().build_extract_value(struct_val, 1, "tensor_len").map_err(|e| CodegenError::InstructionError(e.to_string()))?.into_int_value();
-                            
+
                             // Create tensor binding for local array indexing
                             let elem_type = self.value_builder.type_lowering().int_type(crate::codegen::abi::IntWidth::I8);
                             let i8_ptr_type = self.value_builder.type_lowering().ptr_type(elem_type.into(), inkwell::AddressSpace::default());
                             let base_ptr = self.value_builder.builder().build_int_to_ptr(ptr_val_int, i8_ptr_type, "tensor_base").map_err(|e| CodegenError::InstructionError(e.to_string()))?;
-                    
+
                     // Try to get constant length for shape
                     let shape = if len_val.is_const() {
                         let const_len = len_val.get_zero_extended_constant();
@@ -731,7 +742,7 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                     } else {
                         None
                     };
-                    
+
                     let binding = crate::codegen::llvm::value_builder::TensorBinding {
                         base: base_ptr,
                         elem: elem_type.into(),
@@ -747,7 +758,7 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                     let array_type = val.get_type().into_array_type();
                     let elem_type = array_type.get_element_type();
                     let array_len = array_type.len() as u64;
-                    
+
                     // Get pointer to the array (first element)
                     let alloca = self
                         .value_builder
@@ -758,16 +769,16 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                         .builder()
                         .build_store(alloca, val)
                         .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
-                    
+
                     let int_type = self.value_builder.type_lowering().int_type(crate::codegen::abi::IntWidth::I64);
                     let elem_ptr = self
                         .value_builder
                         .build_gep(elem_type.into(), alloca, &[int_type.const_int(0, false).into(), int_type.const_int(0, false).into()], &format!("{}_elem_ptr", name))
                         .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
-                    
+
                     let len_val = int_type.const_int(array_len, false);
                     let shape = Some(vec![array_len]);
-                    
+
                     let binding = crate::codegen::llvm::value_builder::TensorBinding {
                         base: elem_ptr,
                         elem: elem_type,
@@ -776,11 +787,11 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                         sub_byte: false,
                     };
                     self.value_builder.bind_tensor(name.as_str(), binding);
-                    
+
                     // Use the alloca as the variable storage
                     self.value_builder.add_variable(name.clone(), alloca, val.get_type());
                 }
-                
+
                 let alloca = self
                     .value_builder
                     .build_alloca(val.get_type(), name)
@@ -1380,7 +1391,7 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                 } else {
                     return Err(CodegenError::UnsupportedFeature("Field access on non-struct, non-pointer type".to_string()));
                 };
-                
+
                 // Find the field index - get struct type from pointee tracking or from base_val
                 let struct_type = if base_val.is_struct_value() {
                     base_val.get_type().into_struct_type()
@@ -1392,17 +1403,17 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                         _ => return Err(CodegenError::UnsupportedFeature("Field access on pointer to non-struct type".to_string())),
                     }
                 };
-                
+
                 // Find field index: try to get from type lowering's field index cache,
                 // or fall back to hardcoded mapping for known struct signatures
                 let field_idx = self.get_field_index(&struct_type, field)?;
-                
+
                 // Get pointer to field using struct GEP
                                 let field_ptr = self.value_builder.build_struct_gep(struct_type, base_ptr, field_idx, &format!("field_{}", field)).map_err(|e| CodegenError::InstructionError(e.to_string()))?;
-                
+
                                 // Get the field type from the struct type
                                 let field_type = struct_type.get_field_types().get(field_idx as usize).copied();
-                
+
                                 // Load the field value
                                 let field_val = if let Some(field_type) = field_type {
                                     self.value_builder.build_load(field_type, field_ptr, &format!("field_{}", field)).map_err(|e| CodegenError::InstructionError(e.to_string()))?
@@ -1541,7 +1552,7 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                                                                                             .into_struct_value();
                                                                                         return Ok(BasicValueEnum::StructValue(struct_val));
                                                                                     }
-                                            
+
                                             // Use i8 for byte arrays
                                             let i8_type = self
                                                 .value_builder
@@ -1551,13 +1562,13 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                                                 .value_builder
                                                 .type_lowering()
                                                 .int_type(crate::codegen::abi::IntWidth::I64);
-                                            
+
                                             // Allocate array on stack
                                             let array_type = i8_type.array_type(count_val as u32);
                                             let array_ptr = builder
                                                 .build_alloca(array_type, "array_repeat")
                                                 .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
-                                            
+
                                             // Truncate value to i8
                                             let val_i8 = match val {
                                                 BasicValueEnum::IntValue(v) => builder
@@ -1566,7 +1577,7 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                                                     .map_err(|e| CodegenError::InstructionError(e.to_string()))?,
                                                 _ => val,
                                             };
-                                            
+
                                             // Store repeated value
                                             for i in 0..count_val {
                                                 let idx = int_type.const_int(i, false);
@@ -1584,7 +1595,7 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                                                     .build_store(gep, val_i8)
                                                     .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
                                             }
-                                            
+
                                             // Return tensor struct { ptr: i64, len: i64 }
                                             let elem_ptr = unsafe {
                                                 builder
@@ -1596,13 +1607,13 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                                                     )
                                                     .map_err(|e| CodegenError::InstructionError(e.to_string()))?
                                             };
-                                            
+
                                             let ptr_i64 = builder
                                                 .build_ptr_to_int(elem_ptr, int_type, "repeat_ptr_i64")
                                                 .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
-                                            
+
                                             let len_val = int_type.const_int(count_val, false);
-                                            
+
                                             let context = self.value_builder.type_lowering().context();
                                             let struct_type = context.struct_type(&[int_type.into(), int_type.into()], false);
                                             let undef = struct_type.get_undef();
@@ -1613,7 +1624,7 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                                                 .build_insert_value(struct_with_ptr, len_val, 1, "tensor_complete")
                                                 .map_err(|e| CodegenError::InstructionError(e.to_string()))?
                                                 .into_struct_value();
-                                            
+
                                             Ok(BasicValueEnum::StructValue(struct_val))
                                         }
                                         PirExpr::Struct { fields } => {
@@ -2197,7 +2208,7 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
         } else {
             shape
         };
-        
+
         if indices.len() > effective_shape.len() {
             return Err(CodegenError::UnsupportedFeature(format!(
                 "subscripting with {} indices into a tensor of {} dimension(s): there is \
@@ -2613,7 +2624,11 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
             }
             // sys.net FFI functions - marshal Stream struct and tensor to FFI signature
             "write" | "read" | "close" | "bind" | "accept" => {
-                return Ok(Some(self.build_sys_net_call_marshaled(name, args, &HashMap::new())?));
+                return Ok(Some(self.build_sys_net_call_marshaled(
+                    name,
+                    args,
+                    &HashMap::new(),
+                )?));
             }
             _ => Ok(None),
         }
@@ -2666,11 +2681,14 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
             .callee_params
             .and_then(|p| p.get(name))
             .cloned()
-            .unwrap_or(CalleeInfo { params: Vec::new(), return_type: crate::ir::pir_types::FnReturn::Void });
-        
+            .unwrap_or(CalleeInfo {
+                params: Vec::new(),
+                return_type: crate::ir::pir_types::FnReturn::Void,
+            });
+
         let params = &callee_info.params;
         let return_type = &callee_info.return_type;
-        
+
         if params.len() != args.len() {
             return Err(CodegenError::FunctionBuildError(format!(
                 "call to `{name}` passes {} argument(s) but the function declares {} \
@@ -2683,58 +2701,76 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
         }
 
         let mut values: Vec<BasicValueEnum<'ctx>> = Vec::with_capacity(args.len() + 1);
-        
+
         // Check if callee uses sret (structure return) convention
-        let uses_sret = matches!(return_type, 
-            crate::ir::pir_types::FnReturn::Tensor { .. } | 
-            crate::ir::pir_types::FnReturn::Struct | 
-            crate::ir::pir_types::FnReturn::Array { .. }
+        let uses_sret = matches!(
+            return_type,
+            crate::ir::pir_types::FnReturn::Tensor { .. }
+                | crate::ir::pir_types::FnReturn::Struct
+                | crate::ir::pir_types::FnReturn::Array { .. }
         );
-        
+
         // If sret, allocate return buffer and pass as first argument
         let sret_ptr = if uses_sret {
             let ret_type = match return_type {
                 crate::ir::pir_types::FnReturn::Array { elem, size } => {
-                    let elem_type = self.value_builder.type_lowering().int_type(
-                        match elem {
-                            crate::ir::pir_types::ElemType::I8 => crate::codegen::abi::IntWidth::I8,
-                            crate::ir::pir_types::ElemType::I16 => crate::codegen::abi::IntWidth::I16,
-                            crate::ir::pir_types::ElemType::I32 => crate::codegen::abi::IntWidth::I32,
-                            crate::ir::pir_types::ElemType::I64 => crate::codegen::abi::IntWidth::I64,
-                            crate::ir::pir_types::ElemType::F64 => crate::codegen::abi::IntWidth::I64,
-                            crate::ir::pir_types::ElemType::Bool => crate::codegen::abi::IntWidth::I8,
-                            crate::ir::pir_types::ElemType::I4 => crate::codegen::abi::IntWidth::I8,
-                        }
-                    );
+                    let elem_type = self.value_builder.type_lowering().int_type(match elem {
+                        crate::ir::pir_types::ElemType::I8 => crate::codegen::abi::IntWidth::I8,
+                        crate::ir::pir_types::ElemType::I16 => crate::codegen::abi::IntWidth::I16,
+                        crate::ir::pir_types::ElemType::I32 => crate::codegen::abi::IntWidth::I32,
+                        crate::ir::pir_types::ElemType::I64 => crate::codegen::abi::IntWidth::I64,
+                        crate::ir::pir_types::ElemType::F64 => crate::codegen::abi::IntWidth::I64,
+                        crate::ir::pir_types::ElemType::Bool => crate::codegen::abi::IntWidth::I8,
+                        crate::ir::pir_types::ElemType::I4 => crate::codegen::abi::IntWidth::I8,
+                    });
                     let array_type = elem_type.array_type(*size as u32);
-                    Some(self.value_builder.builder().build_alloca(array_type, "sret_array").map_err(|e| CodegenError::InstructionError(e.to_string()))?)
+                    Some(
+                        self.value_builder
+                            .builder()
+                            .build_alloca(array_type, "sret_array")
+                            .map_err(|e| CodegenError::InstructionError(e.to_string()))?,
+                    )
                 }
                 crate::ir::pir_types::FnReturn::Struct => {
                     // For struct returns, we need to know the struct type
                     // For now, allocate a generic buffer
-                    let i8_type = self.value_builder.type_lowering().int_type(crate::codegen::abi::IntWidth::I8);
-                    let i8_ptr_type = self.value_builder.type_lowering().ptr_type(i8_type.into(), inkwell::AddressSpace::default());
-                    Some(self.value_builder.builder().build_alloca(i8_ptr_type, "sret_struct").map_err(|e| CodegenError::InstructionError(e.to_string()))?)
+                    let i8_type = self
+                        .value_builder
+                        .type_lowering()
+                        .int_type(crate::codegen::abi::IntWidth::I8);
+                    let i8_ptr_type = self
+                        .value_builder
+                        .type_lowering()
+                        .ptr_type(i8_type.into(), inkwell::AddressSpace::default());
+                    Some(
+                        self.value_builder
+                            .builder()
+                            .build_alloca(i8_ptr_type, "sret_struct")
+                            .map_err(|e| CodegenError::InstructionError(e.to_string()))?,
+                    )
                 }
                 crate::ir::pir_types::FnReturn::Tensor { elem, shape } => {
-                    let elem_type = self.value_builder.type_lowering().int_type(
-                        match elem {
-                            crate::ir::pir_types::ElemType::I8 => crate::codegen::abi::IntWidth::I8,
-                            crate::ir::pir_types::ElemType::I16 => crate::codegen::abi::IntWidth::I16,
-                            crate::ir::pir_types::ElemType::I32 => crate::codegen::abi::IntWidth::I32,
-                            crate::ir::pir_types::ElemType::I64 => crate::codegen::abi::IntWidth::I64,
-                            crate::ir::pir_types::ElemType::F64 => crate::codegen::abi::IntWidth::I64,
-                            crate::ir::pir_types::ElemType::Bool => crate::codegen::abi::IntWidth::I8,
-                            crate::ir::pir_types::ElemType::I4 => crate::codegen::abi::IntWidth::I8,
-                        }
-                    );
+                    let elem_type = self.value_builder.type_lowering().int_type(match elem {
+                        crate::ir::pir_types::ElemType::I8 => crate::codegen::abi::IntWidth::I8,
+                        crate::ir::pir_types::ElemType::I16 => crate::codegen::abi::IntWidth::I16,
+                        crate::ir::pir_types::ElemType::I32 => crate::codegen::abi::IntWidth::I32,
+                        crate::ir::pir_types::ElemType::I64 => crate::codegen::abi::IntWidth::I64,
+                        crate::ir::pir_types::ElemType::F64 => crate::codegen::abi::IntWidth::I64,
+                        crate::ir::pir_types::ElemType::Bool => crate::codegen::abi::IntWidth::I8,
+                        crate::ir::pir_types::ElemType::I4 => crate::codegen::abi::IntWidth::I8,
+                    });
                     let total_size: u64 = shape.as_ref().map(|s| s.iter().product()).unwrap_or(1);
                     let array_type = elem_type.array_type(total_size as u32);
-                    Some(self.value_builder.builder().build_alloca(array_type, "sret_tensor").map_err(|e| CodegenError::InstructionError(e.to_string()))?)
+                    Some(
+                        self.value_builder
+                            .builder()
+                            .build_alloca(array_type, "sret_tensor")
+                            .map_err(|e| CodegenError::InstructionError(e.to_string()))?,
+                    )
                 }
                 _ => None,
             };
-            
+
             // Add sret pointer as first argument
             if let Some(ptr) = ret_type {
                 values.push(ptr.into());
@@ -2822,31 +2858,31 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                     values.push(v);
                 }
                 ParamKind::Unsupported(ty) => {
-                                    return Err(CodegenError::UnsupportedFeature(format!(
-                                        "call to `{name}` passes a parameter of type `{ty}`, which has no \
+                    return Err(CodegenError::UnsupportedFeature(format!(
+                        "call to `{name}` passes a parameter of type `{ty}`, which has no \
                                          slot in this ABI. Nothing is substituted for it.",
-                                    )));
-                                }
-                                ParamKind::Struct => {
-                                    // Struct parameter: pass by pointer (caller-allocated)
-                                    let PirExpr::Var(name) = arg else {
-                                        return Err(CodegenError::UnsupportedFeature(format!(
-                                            "call to `{name}` passes a struct parameter, which is a \
+                    )));
+                }
+                ParamKind::Struct => {
+                    // Struct parameter: pass by pointer (caller-allocated)
+                    let PirExpr::Var(name) = arg else {
+                        return Err(CodegenError::UnsupportedFeature(format!(
+                            "call to `{name}` passes a struct parameter, which is a \
                                              caller-owned pointer, so its argument must be a NAME. \
                                              `{arg:?}` is not.",
-                                        )));
-                                    };
-                                    let Some(binding) = self.value_builder.tensor(name) else {
-                                        return Err(CodegenError::InstructionError(format!(
-                                            "call to `{name}` passes `{name}` as a struct, but \
+                        )));
+                    };
+                    let Some(binding) = self.value_builder.tensor(name) else {
+                        return Err(CodegenError::InstructionError(format!(
+                            "call to `{name}` passes `{name}` as a struct, but \
                                              this function's scope has none by that name.",
-                                        )));
-                                    };
-                                    // Struct is passed as a single pointer (no length)
-                                    values.push(binding.base.into());
-                                }
-                            }
-                        }
+                        )));
+                    };
+                    // Struct is passed as a single pointer (no length)
+                    values.push(binding.base.into());
+                }
+            }
+        }
 
         let symbol = crate::codegen::llvm::function_emission::symbol_for(name);
         let func = self.module.get_function(&symbol).ok_or_else(|| {
@@ -2884,11 +2920,20 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                         crate::ir::pir_types::ElemType::Bool => crate::codegen::abi::IntWidth::I8,
                         crate::ir::pir_types::ElemType::I4 => crate::codegen::abi::IntWidth::I8,
                     });
-                    self.value_builder.builder().build_load(pointee_type, sret_alloca, &format!("{name}.sret")).map_err(|e| CodegenError::InstructionError(e.to_string()))?
+                    self.value_builder
+                        .builder()
+                        .build_load(pointee_type, sret_alloca, &format!("{name}.sret"))
+                        .map_err(|e| CodegenError::InstructionError(e.to_string()))?
                 }
                 crate::ir::pir_types::FnReturn::Struct => {
-                    let pointee_type = self.value_builder.type_lowering().int_type(crate::codegen::abi::IntWidth::I8);
-                    self.value_builder.builder().build_load(pointee_type, sret_alloca, &format!("{name}.sret")).map_err(|e| CodegenError::InstructionError(e.to_string()))?
+                    let pointee_type = self
+                        .value_builder
+                        .type_lowering()
+                        .int_type(crate::codegen::abi::IntWidth::I8);
+                    self.value_builder
+                        .builder()
+                        .build_load(pointee_type, sret_alloca, &format!("{name}.sret"))
+                        .map_err(|e| CodegenError::InstructionError(e.to_string()))?
                 }
                 crate::ir::pir_types::FnReturn::Tensor { elem, .. } => {
                     let pointee_type = self.value_builder.type_lowering().int_type(match elem {
@@ -2900,11 +2945,20 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
                         crate::ir::pir_types::ElemType::Bool => crate::codegen::abi::IntWidth::I8,
                         crate::ir::pir_types::ElemType::I4 => crate::codegen::abi::IntWidth::I8,
                     });
-                    self.value_builder.builder().build_load(pointee_type, sret_alloca, &format!("{name}.sret")).map_err(|e| CodegenError::InstructionError(e.to_string()))?
+                    self.value_builder
+                        .builder()
+                        .build_load(pointee_type, sret_alloca, &format!("{name}.sret"))
+                        .map_err(|e| CodegenError::InstructionError(e.to_string()))?
                 }
                 _ => {
-                    let pointee_type = self.value_builder.type_lowering().int_type(crate::codegen::abi::IntWidth::I8);
-                    self.value_builder.builder().build_load(pointee_type, sret_alloca, &format!("{name}.sret")).map_err(|e| CodegenError::InstructionError(e.to_string()))?
+                    let pointee_type = self
+                        .value_builder
+                        .type_lowering()
+                        .int_type(crate::codegen::abi::IntWidth::I8);
+                    self.value_builder
+                        .builder()
+                        .build_load(pointee_type, sret_alloca, &format!("{name}.sret"))
+                        .map_err(|e| CodegenError::InstructionError(e.to_string()))?
                 }
             };
             Ok(loaded)
@@ -3000,28 +3054,32 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
         // For now, handle the simple case where stream is a scalar i64 and buf is a tensor
         let stream_val = args[0];
         let buf_val = args[1];
-        
+
         // Get the FFI function
-        let ffi_name = if name == "write" { "naso_write" } else { "naso_read" };
+        let ffi_name = if name == "write" {
+            "naso_write"
+        } else {
+            "naso_read"
+        };
         let func = self.module.get_function(ffi_name).ok_or_else(|| {
             CodegenError::FunctionBuildError(format!(
                 "FFI function `{ffi_name}` not declared. Ensure extern block is in source."
             ))
         })?;
-        
+
         // The stream_val is the fd (i64)
         let fd = stream_val;
-        
+
         // The buf_val is a tensor - we need to get ptr and len from tensor binding
         // For now, assume it's already a tensor binding and we need to extract it
         // This is complex because the tensor comes as a single BasicValueEnum
         // but we need two args (ptr, len) for the FFI
-        
+
         // Actually, the issue is that tensor args are handled in build_naso_call
         // but we're not in that path. Let's check if buf_val is a tensor binding.
         // For now, fall back to building a call with the args as-is and let LLVM verify
         // We'll return an error for now to see the actual arg types
-        
+
         Err(CodegenError::UnsupportedFeature(format!(
             "sys.net.{name} call needs tensor marshaling - not yet implemented"
         )))
@@ -3029,89 +3087,94 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
 
     /// Build a sys.net FFI call (write, read) with proper tensor marshaling
     /// These are Naso prelude functions that must call FFI with C signatures.
-        /// The Naso signature is: write(stream: Stream, buf: [N] u8) -> Result<usize>
-        /// The FFI signature is: naso_write(fd: u64, buf: *u8, len: usize) -> usize
-        fn build_sys_net_call_marshaled(
-            &mut self,
-            name: &str,
-            args: &[BasicValueEnum<'ctx>],
-            _quantities: &HashMap<String, Quantity>,
-        ) -> CodegenResult<BasicValueEnum<'ctx>> {
-            // args[0] = Stream (struct { fd: i64 }), args[1] = [N] u8 tensor (struct { ptr, len })
-            let stream_val = args[0];
-            let buf_val = args[1];
+    /// The Naso signature is: write(stream: Stream, buf: [N] u8) -> Result<usize>
+    /// The FFI signature is: naso_write(fd: u64, buf: *u8, len: usize) -> usize
+    fn build_sys_net_call_marshaled(
+        &mut self,
+        name: &str,
+        args: &[BasicValueEnum<'ctx>],
+        _quantities: &HashMap<String, Quantity>,
+    ) -> CodegenResult<BasicValueEnum<'ctx>> {
+        // args[0] = Stream (struct { fd: i64 }), args[1] = [N] u8 tensor (struct { ptr, len })
+        let stream_val = args[0];
+        let buf_val = args[1];
 
-            // Get the FFI function
-            let ffi_name = if name == "write" {
-                "naso_write"
-            } else {
-                "naso_read"
-            };
-            let func = self.module.get_function(ffi_name).ok_or_else(|| {
-                CodegenError::FunctionBuildError(format!(
-                    "FFI function `{ffi_name}` not declared. Ensure extern block is in source."
-                ))
-            })?;
+        // Get the FFI function
+        let ffi_name = if name == "write" {
+            "naso_write"
+        } else {
+            "naso_read"
+        };
+        let func = self.module.get_function(ffi_name).ok_or_else(|| {
+            CodegenError::FunctionBuildError(format!(
+                "FFI function `{ffi_name}` not declared. Ensure extern block is in source."
+            ))
+        })?;
 
-            // The stream_val is a Stream struct { fd: i64 } - extract the fd
-            let builder = self.value_builder.builder();
-            let stream_type = stream_val.get_type();
-            let fd = match stream_type {
-                BasicTypeEnum::StructType(_) => {
-                    builder
-                        .build_extract_value(stream_val.into_struct_value(), 0, "stream_fd")
-                        .map_err(|e| CodegenError::InstructionError(e.to_string()))?
-                }
-                _ => stream_val, // fallback: assume it's already the fd
-            };
+        // The stream_val is a Stream struct { fd: i64 } - extract the fd
+        let builder = self.value_builder.builder();
+        let stream_type = stream_val.get_type();
+        let fd = match stream_type {
+            BasicTypeEnum::StructType(_) => builder
+                .build_extract_value(stream_val.into_struct_value(), 0, "stream_fd")
+                .map_err(|e| CodegenError::InstructionError(e.to_string()))?,
+            _ => stream_val, // fallback: assume it's already the fd
+        };
 
-            // The buffer value should be a struct { ptr: i64, len: i64 }
-            let buf_type = buf_val.get_type();
+        // The buffer value should be a struct { ptr: i64, len: i64 }
+        let buf_type = buf_val.get_type();
 
-            let ptr: BasicValueEnum<'ctx>;
-            let len: BasicValueEnum<'ctx>;
+        let ptr: BasicValueEnum<'ctx>;
+        let len: BasicValueEnum<'ctx>;
 
-            if let BasicTypeEnum::StructType(_) = buf_type {
-                // Assume struct { ptr: i64, len: i64 }
-                ptr = builder
-                    .build_extract_value(buf_val.into_struct_value(), 0, "tensor_ptr")
-                    .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
-                len = builder
-                    .build_extract_value(buf_val.into_struct_value(), 1, "tensor_len")
-                    .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
-            } else {
-                // Fallback: treat as single pointer, len unknown
-                return Err(CodegenError::UnsupportedFeature(format!(
-                    "sys.net.{name}: buffer argument is not a tensor struct (got {buf_type:?})"
-                )));
-            }
-
-            // Build FFI call: naso_write(fd, ptr, len)
-            let arg_metadata = vec![
-                BasicMetadataValueEnum::from(fd),
-                // Convert ptr (i64) back to pointer for FFI call
-                BasicMetadataValueEnum::from(
-                    builder
-                        .build_int_to_ptr(
-                            ptr.into_int_value(),
-                            self.value_builder.type_lowering().ptr_type(self.value_builder.type_lowering().context().i8_type().into(), AddressSpace::from(0)),
-                            "tensor_ptr_ptr"
-                        )
-                        .map_err(|e| CodegenError::InstructionError(e.to_string()))?
-                ),
-                BasicMetadataValueEnum::from(len),
-            ];
-
-            let call = self
-                .value_builder
-                .builder()
-                .build_call(func, &arg_metadata, &format!("naso.call.{name}"))
+        if let BasicTypeEnum::StructType(_) = buf_type {
+            // Assume struct { ptr: i64, len: i64 }
+            ptr = builder
+                .build_extract_value(buf_val.into_struct_value(), 0, "tensor_ptr")
                 .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
+            len = builder
+                .build_extract_value(buf_val.into_struct_value(), 1, "tensor_len")
+                .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
+        } else {
+            // Fallback: treat as single pointer, len unknown
+            return Err(CodegenError::UnsupportedFeature(format!(
+                "sys.net.{name}: buffer argument is not a tensor struct (got {buf_type:?})"
+            )));
+        }
 
-            Ok(call
-                .try_as_basic_value()
-                .basic()
-                .unwrap_or_else(|| self.void_placeholder()))
+        // Build FFI call: naso_write(fd, ptr, len)
+        let arg_metadata = vec![
+            BasicMetadataValueEnum::from(fd),
+            // Convert ptr (i64) back to pointer for FFI call
+            BasicMetadataValueEnum::from(
+                builder
+                    .build_int_to_ptr(
+                        ptr.into_int_value(),
+                        self.value_builder.type_lowering().ptr_type(
+                            self.value_builder
+                                .type_lowering()
+                                .context()
+                                .i8_type()
+                                .into(),
+                            AddressSpace::from(0),
+                        ),
+                        "tensor_ptr_ptr",
+                    )
+                    .map_err(|e| CodegenError::InstructionError(e.to_string()))?,
+            ),
+            BasicMetadataValueEnum::from(len),
+        ];
+
+        let call = self
+            .value_builder
+            .builder()
+            .build_call(func, &arg_metadata, &format!("naso.call.{name}"))
+            .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
+
+        Ok(call
+            .try_as_basic_value()
+            .basic()
+            .unwrap_or_else(|| self.void_placeholder()))
     }
 
     /// Bring a binary operation's two operands to one common type, or refuse naming why.
@@ -3491,96 +3554,104 @@ impl<'ctx, 'a> PirExprLowerer<'ctx, 'a> {
     }
 
     /// Float negation, and the integer arm below.
-    /// 
-            /// `into_int_value` panics on a `double`, so `-v` on a float had to route here
-            /// first for the same reason binary multiplication does.
-            fn build_unary_op(
-                &mut self,
-                op: UnaryOp,
-                expr: BasicValueEnum<'ctx>,
-            ) -> CodegenResult<BasicValueEnum<'ctx>> {
-                // Handle AddrOf on tensor structs (arrays) BEFORE trying to convert to int
-                if op == UnaryOp::AddrOf {
-                    if let BasicValueEnum::StructValue(struct_val) = expr {
-                        // Extract ptr field (first field) from tensor struct
-                        let builder = self.value_builder.builder();
-                        let ptr_val = builder
-                            .build_extract_value(struct_val, 0, "addr_of_array_ptr")
-                            .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
-                        return Ok(ptr_val.into());
-                    }
-                }
-                
-                if let BasicTypeEnum::FloatType(_) = expr.get_type() {
-                    return match op {
-                        UnaryOp::Neg => Ok(self
-                            .value_builder
-                            .builder()
-                            .build_float_neg(expr.into_float_value(), "fneg")
-                            .map_err(|e| CodegenError::InstructionError(e.to_string()))?
-                            .into()),
-                        UnaryOp::Not => Err(CodegenError::UnsupportedFeature(
-                            "`!` (logical not) on a floating-point operand has no LLVM \
+    ///
+    /// `into_int_value` panics on a `double`, so `-v` on a float had to route here
+    /// first for the same reason binary multiplication does.
+    fn build_unary_op(
+        &mut self,
+        op: UnaryOp,
+        expr: BasicValueEnum<'ctx>,
+    ) -> CodegenResult<BasicValueEnum<'ctx>> {
+        // Handle AddrOf on tensor structs (arrays) BEFORE trying to convert to int
+        if op == UnaryOp::AddrOf {
+            if let BasicValueEnum::StructValue(struct_val) = expr {
+                // Extract ptr field (first field) from tensor struct
+                let builder = self.value_builder.builder();
+                let ptr_val = builder
+                    .build_extract_value(struct_val, 0, "addr_of_array_ptr")
+                    .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
+                return Ok(ptr_val.into());
+            }
+        }
+
+        if let BasicTypeEnum::FloatType(_) = expr.get_type() {
+            return match op {
+                UnaryOp::Neg => Ok(self
+                    .value_builder
+                    .builder()
+                    .build_float_neg(expr.into_float_value(), "fneg")
+                    .map_err(|e| CodegenError::InstructionError(e.to_string()))?
+                    .into()),
+                UnaryOp::Not => Err(CodegenError::UnsupportedFeature(
+                    "`!` (logical not) on a floating-point operand has no LLVM \
                              spelling; the typechecker should have rejected it."
-                                .to_string(),
-                        )),
-                        UnaryOp::Deref => Err(CodegenError::UnsupportedFeature(
-                            "`*` (deref) on a floating-point operand is not supported."
-                                .to_string(),
-                        )),
-                        UnaryOp::AddrOf => Err(CodegenError::UnsupportedFeature(
-                            "`&` (address-of) on a floating-point operand is not supported."
-                                .to_string(),
-                        )),
-                    };
+                        .to_string(),
+                )),
+                UnaryOp::Deref => Err(CodegenError::UnsupportedFeature(
+                    "`*` (deref) on a floating-point operand is not supported.".to_string(),
+                )),
+                UnaryOp::AddrOf => Err(CodegenError::UnsupportedFeature(
+                    "`&` (address-of) on a floating-point operand is not supported.".to_string(),
+                )),
+            };
+        }
+        let int_val = expr.into_int_value();
+        let result = match op {
+            UnaryOp::Neg => self
+                .value_builder
+                .builder()
+                .build_int_neg(int_val, "neg")
+                .map_err(|e| CodegenError::InstructionError(e.to_string()))?
+                .into(),
+            UnaryOp::Not => self
+                .value_builder
+                .builder()
+                .build_not(int_val, "not")
+                .map_err(|e| CodegenError::InstructionError(e.to_string()))?
+                .into(),
+            UnaryOp::Deref => {
+                // Deref: load from the pointer address
+                let ptr_type = self.value_builder.type_lowering().ptr_type(
+                    self.value_builder
+                        .type_lowering()
+                        .context()
+                        .i8_type()
+                        .into(),
+                    AddressSpace::from(0),
+                );
+                let ptr = self
+                    .value_builder
+                    .builder()
+                    .build_int_to_ptr(int_val, ptr_type, "deref.ptr")
+                    .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
+                let loaded = self
+                    .value_builder
+                    .builder()
+                    .build_load(
+                        self.value_builder
+                            .type_lowering()
+                            .int_type(crate::codegen::abi::IntWidth::I8),
+                        ptr,
+                        "deref.load",
+                    )
+                    .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
+                loaded
+            }
+            UnaryOp::AddrOf => {
+                // Address-of: return the pointer value as an integer
+                // This is a no-op for function pointers - they're already integers
+                // But for arrays (tensor structs), we need to extract the ptr field
+                if let BasicValueEnum::StructValue(struct_val) = expr {
+                    // Extract ptr field (first field) from tensor struct
+                    let builder = self.value_builder.builder();
+                    let ptr_val = builder
+                        .build_extract_value(struct_val, 0, "addr_of_array_ptr")
+                        .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
+                    return Ok(ptr_val.into());
                 }
-                let int_val = expr.into_int_value();
-                let result = match op {
-                    UnaryOp::Neg => self
-                        .value_builder
-                        .builder()
-                        .build_int_neg(int_val, "neg")
-                        .map_err(|e| CodegenError::InstructionError(e.to_string()))?
-                        .into(),
-                    UnaryOp::Not => self
-                        .value_builder
-                        .builder()
-                        .build_not(int_val, "not")
-                        .map_err(|e| CodegenError::InstructionError(e.to_string()))?
-                        .into(),
-                    UnaryOp::Deref => {
-                        // Deref: load from the pointer address
-                        let ptr_type = self.value_builder.type_lowering().ptr_type(
-                            self.value_builder.type_lowering().context().i8_type().into(),
-                            AddressSpace::from(0),
-                        );
-                        let ptr = self.value_builder.builder().build_int_to_ptr(
-                            int_val,
-                            ptr_type,
-                            "deref.ptr",
-                        ).map_err(|e| CodegenError::InstructionError(e.to_string()))?;
-                        let loaded = self.value_builder.builder().build_load(
-                            self.value_builder.type_lowering().int_type(crate::codegen::abi::IntWidth::I8),
-                            ptr,
-                            "deref.load",
-                        ).map_err(|e| CodegenError::InstructionError(e.to_string()))?;
-                        loaded
-                    }
-                    UnaryOp::AddrOf => {
-                        // Address-of: return the pointer value as an integer
-                        // This is a no-op for function pointers - they're already integers
-                        // But for arrays (tensor structs), we need to extract the ptr field
-                        if let BasicValueEnum::StructValue(struct_val) = expr {
-                            // Extract ptr field (first field) from tensor struct
-                            let builder = self.value_builder.builder();
-                            let ptr_val = builder
-                                .build_extract_value(struct_val, 0, "addr_of_array_ptr")
-                                .map_err(|e| CodegenError::InstructionError(e.to_string()))?;
-                            return Ok(ptr_val.into());
-                        }
-                        int_val.into()
-                    }
-                };
-                Ok(result)
+                int_val.into()
+            }
+        };
+        Ok(result)
     }
 }

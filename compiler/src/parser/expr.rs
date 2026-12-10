@@ -600,13 +600,11 @@ impl<'a> Parser<'a> {
             span,
             next_id(),
         );
-        let result = Expr::new(
+        Expr::new(
             ExprKind::Binary(BinOp::Mul, Box::new(sub), Box::new(scale)),
             span,
             next_id(),
-        );
-
-        result
+        )
     }
 
     /// Parse a `reduce_sum!(...)` or `reduce_max!(...)` macro and expand it
@@ -880,7 +878,7 @@ impl<'a> Parser<'a> {
     fn parse_array(&mut self) -> Expr {
         let start = self.pos;
         self.expect(TK::LBracket);
-        
+
         // Check for repeat syntax: [value; count]
         // First, try to parse an expression
         if !self.at(TK::RBracket) {
@@ -917,7 +915,7 @@ impl<'a> Parser<'a> {
                 return Expr::new(ExprKind::Array(items), span, next_id());
             }
         }
-        
+
         // Empty array
         self.expect(TK::RBracket);
         let span = self.span_from(start);
@@ -1214,11 +1212,7 @@ impl<'a> Parser<'a> {
             _ => unreachable!("parse_block_expr always returns Block"),
         };
         let span = self.span_from(start);
-        Expr::new(
-            ExprKind::Loop(block),
-            span,
-            next_id(),
-        )
+        Expr::new(ExprKind::Loop(block), span, next_id())
     }
 
     fn parse_return(&mut self) -> Expr {

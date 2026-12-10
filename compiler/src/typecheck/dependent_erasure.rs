@@ -4,12 +4,13 @@
 //! optionally generating runtime checks for verified properties.
 //! Supports 4 erasure modes: EraseAll, EraseIrrelevant, RuntimeCheck, Hybrid.
 
-use crate::ast::{Attribute, AttributeArg, Ident, Literal, Span, Type, Quantity};
+use crate::ast::{Attribute, AttributeArg, Ident, Literal, Quantity, Span, Type};
 use indexmap::IndexMap;
 use std::collections::HashMap;
 
 /// Erasure mode for dependent types
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Default)]
 pub enum ErasureMode {
     /// Erase all proof terms completely (unsafe, fastest)
     EraseAll,
@@ -18,6 +19,7 @@ pub enum ErasureMode {
     /// Keep proofs as runtime checks (slowest, most debuggable)
     RuntimeCheck,
     /// Hybrid: erase irrelevant, check relevant at runtime
+    #[default]
     Hybrid,
 }
 
@@ -197,7 +199,9 @@ impl RelevanceAnalyzer {
         relevant.insert("Array".to_string(), true);
         relevant.insert("Proof".to_string(), false); // Proof types are usually irrelevant
         relevant.insert("Prop".to_string(), false);
-        Self { relevant_types: relevant }
+        Self {
+            relevant_types: relevant,
+        }
     }
 
     pub fn is_relevant(&self, ty: &Type) -> bool {
@@ -222,7 +226,9 @@ impl Default for RelevanceAnalyzer {
 
 /// Dependent type eraser
 pub struct DependentTypeEraser {
+    #[allow(dead_code)]
     analyzer: RelevanceAnalyzer,
+    #[allow(dead_code)]
     next_proof_id: u64,
 }
 
@@ -270,6 +276,7 @@ impl DependentTypeEraser {
         }
     }
 
+    #[allow(dead_code)]
     fn fresh_proof_id(&mut self) -> ProofId {
         let id = ProofId(self.next_proof_id);
         self.next_proof_id += 1;
@@ -338,7 +345,11 @@ mod tests {
     #[test]
     fn test_relevance_analyzer() {
         let mut analyzer = RelevanceAnalyzer::new();
-        let fin_type = Type::new(crate::ast::TypeKind::Named(Ident::new("Fin", Span::default()), vec![]), Quantity::Many, Span::default());
+        let fin_type = Type::new(
+            crate::ast::TypeKind::Named(Ident::new("Fin", Span::default()), vec![]),
+            Quantity::Many,
+            Span::default(),
+        );
         assert!(analyzer.is_relevant(&fin_type));
     }
 }

@@ -32,15 +32,30 @@ fn infer_cast(
     let is_numeric = |k: &TypeKind| {
         matches!(
             k,
-            TypeKind::Int | TypeKind::UInt | TypeKind::Float | TypeKind::Nat | TypeKind::Quint8 | TypeKind::Pointer(_) | TypeKind::Function(_, _)
+            TypeKind::Int
+                | TypeKind::UInt
+                | TypeKind::Float
+                | TypeKind::Nat
+                | TypeKind::Quint8
+                | TypeKind::Pointer(_)
+                | TypeKind::Function(_, _)
         )
     };
     /// Also allow String -> Pointer casts (for C string literals)
-    let is_string_to_ptr = matches!((&from.kind, &target.kind), (TypeKind::String, TypeKind::Pointer(_)));
+    let is_string_to_ptr = matches!(
+        (&from.kind, &target.kind),
+        (TypeKind::String, TypeKind::Pointer(_))
+    );
     // Also allow Array -> Pointer casts (for buffer passing to C)
-    let is_array_to_ptr = matches!((&from.kind, &target.kind), (TypeKind::Array(_, _), TypeKind::Pointer(_)));
+    let is_array_to_ptr = matches!(
+        (&from.kind, &target.kind),
+        (TypeKind::Array(_, _), TypeKind::Pointer(_))
+    );
     // Allow Function -> Pointer casts (for FFI callbacks)
-    let is_fn_to_ptr = matches!((&from.kind, &target.kind), (TypeKind::Function(_, _), TypeKind::Pointer(_)));
+    let is_fn_to_ptr = matches!(
+        (&from.kind, &target.kind),
+        (TypeKind::Function(_, _), TypeKind::Pointer(_))
+    );
 
     if !is_numeric(&from.kind) || !is_numeric(&target.kind) {
         if !is_string_to_ptr && !is_array_to_ptr && !is_fn_to_ptr {
@@ -114,7 +129,11 @@ pub fn infer_expr(checker: &mut TypeChecker, expr: &Expr) -> Result<Type, TypeEr
             // Return a pointer type to u8 (future handle is a raw pointer to u8)
             let mut u8_type = Type::new(TypeKind::UInt, Quantity::Many, Span::default());
             u8_type.int_width = Some(8);
-            Ok(Type::new(TypeKind::Pointer(Box::new(u8_type)), Quantity::Many, expr.span))
+            Ok(Type::new(
+                TypeKind::Pointer(Box::new(u8_type)),
+                Quantity::Many,
+                expr.span,
+            ))
         }
         ExprKind::Await(future) => {
             // await future - extracts the value from the future
@@ -397,11 +416,7 @@ fn infer_unary(
             } else {
                 operand_ty
             };
-            Type::new(
-                TypeKind::Pointer(Box::new(pointee)),
-                Quantity::Many,
-                span,
-            )
+            Type::new(TypeKind::Pointer(Box::new(pointee)), Quantity::Many, span)
         }
     };
     Ok(result_ty)
@@ -455,17 +470,26 @@ fn infer_call(
             for generic in &sig.generics {
                 let mv = fresh_meta_var();
                 checker.register_meta(mv, None);
-                subst.insert(generic.name.clone(), Type::new(TypeKind::Meta(mv), Quantity::Many, span));
+                subst.insert(
+                    generic.name.clone(),
+                    Type::new(TypeKind::Meta(mv), Quantity::Many, span),
+                );
             }
-            
+
             // Substitute metavariables in parameter types
-            let inst_params: Vec<Type> = sig.params.iter().map(|p| {
-                substitute_type(&p.ty, &subst)
-            }).collect();
-            
+            let inst_params: Vec<Type> = sig
+                .params
+                .iter()
+                .map(|p| substitute_type(&p.ty, &subst))
+                .collect();
+
             // Substitute in return type
-            let inst_ret = sig.ret_ty.as_ref().map(|r| substitute_type(r, &subst)).unwrap_or(Type::unit(span));
-            
+            let inst_ret = sig
+                .ret_ty
+                .as_ref()
+                .map(|r| substitute_type(r, &subst))
+                .unwrap_or(Type::unit(span));
+
             // Check argument count
             if inst_params.len() != args.len() {
                 return Err(TypeError::ArgumentCountMismatch {
@@ -474,7 +498,7 @@ fn infer_call(
                     span,
                 });
             }
-            
+
             // Check each argument against instantiated parameter type
             for (param, arg) in inst_params.iter().zip(args) {
                 let arg_ty = infer_expr(checker, arg)?;
@@ -487,7 +511,7 @@ fn infer_call(
                     });
                 }
             }
-            
+
             return Ok(inst_ret);
         }
     }
@@ -509,10 +533,10 @@ fn infer_call(
             // i.e., param_type <= arg_type (param is subtype of arg)
             for (param, arg) in params.iter().zip(args) {
                 let arg_ty = infer_expr(checker, arg)?;
-                
+
                 // Unify type kinds (covariant - structure must match)
                 unify::unify_kinds(checker, &arg_ty.kind, &param.kind)?;
-                
+
                 // Check quantities contravariantly: param_qty <= arg_qty
                 // This allows passing Many where One is expected (consuming a Many value linearly)
                 if !crate::typecheck::unify::qty_subtype(param.quantity, arg_ty.quantity) {
@@ -522,7 +546,7 @@ fn infer_call(
                         span: arg.span,
                     });
                 }
-                
+
                 // Record the use of the argument (for linear checking)
                 // The argument is consumed by the call - for now we rely on the
                 // existing use tracking in infer_expr/check_expr
@@ -571,11 +595,7 @@ fn infer_method_call(
         if let TypeKind::Named(name, args) = &receiver_ty.kind {
             if name.name == "Result" {
                 if let Some(TypeArg::Type(inner_ty)) = args.first() {
-                    return Ok(Type::new(
-                        inner_ty.kind.clone(),
-                        inner_ty.quantity,
-                        span,
-                    ));
+                    return Ok(Type::new(inner_ty.kind.clone(), inner_ty.quantity, span));
                 }
             }
         }
@@ -797,11 +817,11 @@ fn infer_array_repeat(
 ) -> Result<Type, TypeError> {
     let value_ty = infer_expr(checker, value)?;
     let count_ty = infer_expr(checker, count)?;
-    
+
     // Count should be an integer type
     let int_ty = Type::new(TypeKind::Int, Quantity::Many, span);
     unify::unify_types(checker, &count_ty, &int_ty)?;
-    
+
     // Return array type with the value's element type
     Ok(Type::new(
         TypeKind::Array(Box::new(value_ty), None),
@@ -1524,7 +1544,7 @@ fn substitute_type(ty: &Type, subst: &std::collections::HashMap<Ident, Type>) ->
             // Metavariables are not substituted here - they're solved via unification
             ty.clone()
         }
-        TypeKind::Var(tv) => {
+        TypeKind::Var(_tv) => {
             // TypeVar represents rigid type variables (from user annotations or generics)
             // These should be substituted if they appear in the substitution map
             // The Ident for a TypeVar is not directly available here, so we need
@@ -1533,12 +1553,12 @@ fn substitute_type(ty: &Type, subst: &std::collections::HashMap<Ident, Type>) ->
             // when the generic name is used in TypeKind::Named
             ty.clone()
         }
-        TypeKind::Named(name, args) => {
+        TypeKind::Named(name, _args) => {
             // Check if the name itself is a generic parameter to substitute
             if let Some(replacement) = subst.get(name) {
                 // If the name is in our substitution map, use the replacement
                 // but we still need to apply type arguments if the replacement is a named type
-                let mut replaced = replacement.clone();
+                let replaced = replacement.clone();
                 if !args.is_empty() {
                     // Apply type arguments to the replacement
                     // For now, we just return the replacement as-is
@@ -1548,16 +1568,24 @@ fn substitute_type(ty: &Type, subst: &std::collections::HashMap<Ident, Type>) ->
             } else {
                 // Substitute type arguments
                 let mut new_args = Vec::new();
-                for arg in args {
+                for arg in _args {
                     new_args.push(substitute_type_arg(arg, subst));
                 }
-                Type::new(TypeKind::Named(name.clone(), new_args), ty.quantity, ty.span)
+                Type::new(
+                    TypeKind::Named(name.clone(), new_args),
+                    ty.quantity,
+                    ty.span,
+                )
             }
         }
         TypeKind::Function(params, ret) => {
             let new_params: Vec<Type> = params.iter().map(|p| substitute_type(p, subst)).collect();
             let new_ret = substitute_type(ret, subst);
-            Type::new(TypeKind::Function(new_params, Box::new(new_ret)), ty.quantity, ty.span)
+            Type::new(
+                TypeKind::Function(new_params, Box::new(new_ret)),
+                ty.quantity,
+                ty.span,
+            )
         }
         TypeKind::Tuple(elems) => {
             let new_elems: Vec<Type> = elems.iter().map(|e| substitute_type(e, subst)).collect();
@@ -1566,34 +1594,62 @@ fn substitute_type(ty: &Type, subst: &std::collections::HashMap<Ident, Type>) ->
         TypeKind::Array(elem, size) => {
             let new_elem = substitute_type(elem, subst);
             let new_size = substitute_nat_expr(size, subst);
-            Type::new(TypeKind::Array(Box::new(new_elem), new_size), ty.quantity, ty.span)
+            Type::new(
+                TypeKind::Array(Box::new(new_elem), new_size),
+                ty.quantity,
+                ty.span,
+            )
         }
         TypeKind::Projection(inner) => {
             let new_inner = substitute_type(inner, subst);
-            Type::new(TypeKind::Projection(Box::new(new_inner)), ty.quantity, ty.span)
+            Type::new(
+                TypeKind::Projection(Box::new(new_inner)),
+                ty.quantity,
+                ty.span,
+            )
         }
         TypeKind::Reversible(inner) => {
             let new_inner = substitute_type(inner, subst);
-            Type::new(TypeKind::Reversible(Box::new(new_inner)), ty.quantity, ty.span)
+            Type::new(
+                TypeKind::Reversible(Box::new(new_inner)),
+                ty.quantity,
+                ty.span,
+            )
         }
         TypeKind::Pi(name, domain, codomain) => {
             let new_domain = substitute_type(domain, subst);
             let new_codomain = substitute_type(codomain, subst);
-            Type::new(TypeKind::Pi(name.clone(), Box::new(new_domain), Box::new(new_codomain)), ty.quantity, ty.span)
+            Type::new(
+                TypeKind::Pi(name.clone(), Box::new(new_domain), Box::new(new_codomain)),
+                ty.quantity,
+                ty.span,
+            )
         }
         TypeKind::Sigma(name, fst, snd) => {
             let new_fst = substitute_type(fst, subst);
             let new_snd = substitute_type(snd, subst);
-            Type::new(TypeKind::Sigma(name.clone(), Box::new(new_fst), Box::new(new_snd)), ty.quantity, ty.span)
+            Type::new(
+                TypeKind::Sigma(name.clone(), Box::new(new_fst), Box::new(new_snd)),
+                ty.quantity,
+                ty.span,
+            )
         }
         TypeKind::Lambda(param, body) => {
             let new_body = substitute_type(body, subst);
-            Type::new(TypeKind::Lambda(param.clone(), Box::new(new_body)), ty.quantity, ty.span)
+            Type::new(
+                TypeKind::Lambda(param.clone(), Box::new(new_body)),
+                ty.quantity,
+                ty.span,
+            )
         }
         TypeKind::App(fun, arg) => {
             let new_fun = substitute_type(fun, subst);
             let new_arg = substitute_type(arg, subst);
-            Type::new(TypeKind::App(Box::new(new_fun), Box::new(new_arg)), ty.quantity, ty.span)
+            Type::new(
+                TypeKind::App(Box::new(new_fun), Box::new(new_arg)),
+                ty.quantity,
+                ty.span,
+            )
         }
         TypeKind::QRegister(dims) | TypeKind::Tensor(dims) => {
             let new_dims: Vec<Type> = dims.iter().map(|d| substitute_type(d, subst)).collect();
@@ -1608,11 +1664,19 @@ fn substitute_type(ty: &Type, subst: &std::collections::HashMap<Ident, Type>) ->
 }
 
 /// Substitute type variables in a NatExpr
-fn substitute_nat_expr(nat_expr: &Option<crate::ast::ty::NatExpr>, subst: &std::collections::HashMap<Ident, Type>) -> Option<crate::ast::ty::NatExpr> {
-    nat_expr.as_ref().map(|ne| substitute_nat_expr_inner(ne, subst))
+fn substitute_nat_expr(
+    nat_expr: &Option<crate::ast::ty::NatExpr>,
+    subst: &std::collections::HashMap<Ident, Type>,
+) -> Option<crate::ast::ty::NatExpr> {
+    nat_expr
+        .as_ref()
+        .map(|ne| substitute_nat_expr_inner(ne, subst))
 }
 
-fn substitute_nat_expr_inner(ne: &crate::ast::ty::NatExpr, subst: &std::collections::HashMap<Ident, Type>) -> crate::ast::ty::NatExpr {
+fn substitute_nat_expr_inner(
+    ne: &crate::ast::ty::NatExpr,
+    subst: &std::collections::HashMap<Ident, Type>,
+) -> crate::ast::ty::NatExpr {
     use crate::ast::ty::NatExpr;
     match ne {
         NatExpr::Var(ident) => {
@@ -1641,16 +1705,16 @@ fn substitute_nat_expr_inner(ne: &crate::ast::ty::NatExpr, subst: &std::collecti
         NatExpr::Succ(inner) => NatExpr::Succ(Box::new(substitute_nat_expr_inner(inner, subst))),
         NatExpr::Add(a, b) => NatExpr::Add(
             Box::new(substitute_nat_expr_inner(a, subst)),
-            Box::new(substitute_nat_expr_inner(b, subst))
+            Box::new(substitute_nat_expr_inner(b, subst)),
         ),
         NatExpr::Mul(a, b) => NatExpr::Mul(
             Box::new(substitute_nat_expr_inner(a, subst)),
-            Box::new(substitute_nat_expr_inner(b, subst))
+            Box::new(substitute_nat_expr_inner(b, subst)),
         ),
         NatExpr::If(cond, t, e) => NatExpr::If(
             Box::new(substitute_type(cond, subst)),
             Box::new(substitute_nat_expr_inner(t, subst)),
-            Box::new(substitute_nat_expr_inner(e, subst))
+            Box::new(substitute_nat_expr_inner(e, subst)),
         ),
     }
 }

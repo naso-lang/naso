@@ -7,18 +7,17 @@ on:
 jobs:
   bench:
     runs-on: ubuntu-latest
-    container: ubuntu:22.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Install Rust
-        run: |
-          apt-get update && apt-get install -y rustc cargo
+      - uses: dtolnay/rust-toolchain@stable
       - name: Install LLVM and dependencies
         run: |
-          apt-get update
-          # Use system LLVM 14 from Ubuntu 22.04 default repos
-          apt-get install -y llvm-14 clang-14 lld-14 libpolly-14-dev liburing-dev
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 14
+          sudo apt-get update
+          sudo apt-get install -y libpolly-14-dev liburing-dev
           echo "LLVM_SYS_140_PREFIX=/usr/lib/llvm-14" >> $GITHUB_ENV
           echo "LLVM_CONFIG=/usr/bin/llvm-config-14" >> $GITHUB_ENV
       - name: Cache cargo

@@ -17,10 +17,10 @@ jobs:
       - name: Install LLVM and dependencies
         run: |
           apt-get update
-          # Use system LLVM 15 from Ubuntu 22.04 default repos
-          apt-get install -y llvm-15 clang-15 lld-15 libpolly-15-dev liburing-dev
-          echo "LLVM_SYS_150_PREFIX=/usr/lib/llvm-15" >> $GITHUB_ENV
-          echo "LLVM_CONFIG=/usr/bin/llvm-config-15" >> $GITHUB_ENV
+          # Use system LLVM from Ubuntu 22.04 default repos (LLVM 14)
+          apt-get install -y llvm clang lld libpolly-dev liburing-dev
+          echo "LLVM_SYS_140_PREFIX=/usr/lib/llvm-14" >> $GITHUB_ENV
+          echo "LLVM_CONFIG=/usr/bin/llvm-config-14" >> $GITHUB_ENV
       - name: Cache cargo
         uses: actions/cache@v4
         with:

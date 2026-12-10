@@ -160,15 +160,13 @@ fn collect_async_info(expr: &PirExpr, info: &mut AsyncFunctionInfo) {
             collect_async_info(value, info);
         }
         PirExpr::Return { value } => {
-            match value {
-                Some(v) => collect_async_info(v, info),
-                None => {}
+            if let Some(v) = value {
+                collect_async_info(v, info);
             }
         }
         PirExpr::Break { value } => {
-            match value {
-                Some(v) => collect_async_info(v, info),
-                None => {}
+            if let Some(v) = value {
+                collect_async_info(v, info);
             }
         }
         PirExpr::QuantumOp { args, qubits, .. } => {

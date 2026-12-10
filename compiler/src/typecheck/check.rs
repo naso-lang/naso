@@ -79,7 +79,7 @@ pub fn check_stmt(checker: &mut TypeChecker, stmt: &Stmt) -> Result<(), TypeErro
         StmtKind::Let(let_stmt) => check_let(checker, let_stmt),
         StmtKind::LetInOut(let_inout) => check_let_inout(checker, let_inout),
         StmtKind::Expr(expr) => {
-            let inferred_ty = infer_expr(checker, expr)?;
+            let _inferred_ty = infer_expr(checker, expr)?;
             // Expression statements that produce linear values must consume them.
             // A discarded linear value would be a use-after-free at the type level.
             // The inference above already recorded the use; this is correct for
@@ -209,7 +209,7 @@ fn check_let(checker: &mut TypeChecker, let_stmt: &LetStmt) -> Result<(), TypeEr
             (&init_ty.kind, &ann_ty.kind),
             (TypeKind::Array(_, _), TypeKind::Pointer(_))
         );
-        
+
         if is_string_to_ptr || is_array_to_ptr {
             // These are valid implicit casts - check_expr would handle them but
             // would double-infer. Since they're not consuming operations (just string/array
@@ -387,7 +387,10 @@ fn check_item(checker: &mut TypeChecker, item: &Item) -> Result<(), TypeError> {
                         span: p.span,
                     })
                     .collect();
-                let ret_ty = extern_fn.ret_ty.clone().unwrap_or(Type::unit(extern_fn.span));
+                let ret_ty = extern_fn
+                    .ret_ty
+                    .clone()
+                    .unwrap_or(Type::unit(extern_fn.span));
                 let sig = FunctionSig {
                     name: extern_fn.name.clone(),
                     generics: vec![],
@@ -398,8 +401,11 @@ fn check_item(checker: &mut TypeChecker, item: &Item) -> Result<(), TypeError> {
                     is_async: false,
                     span: extern_fn.span,
                 };
-                checker.env.functions.insert(extern_fn.name.clone(), sig.clone());
-                
+                checker
+                    .env
+                    .functions
+                    .insert(extern_fn.name.clone(), sig.clone());
+
                 // Also bind as callable variable
                 let param_tys: Vec<Type> = sig.params.iter().map(|p| p.ty.clone()).collect();
                 let func_ty = Type::new(
@@ -716,7 +722,11 @@ fn infer_quantified_with_body(
 
 /// Check block
 /// Check a block with an optional expected return type (for function bodies)
-pub fn check_block(checker: &mut TypeChecker, block: &Block, expected_ret: Option<&Type>) -> Result<(), TypeError> {
+pub fn check_block(
+    checker: &mut TypeChecker,
+    block: &Block,
+    expected_ret: Option<&Type>,
+) -> Result<(), TypeError> {
     let guard = checker.env.enter_scope();
 
     for stmt in &block.stmts {

@@ -1687,7 +1687,7 @@ fn substitute_nat_expr_inner(
                     // We can't easily extract the value from a Nat type here
                     // For now, return as-is and let unification handle it
                     ne.clone()
-                } else if let TypeKind::Named(name, args) = &replacement_type.kind {
+                } else if let TypeKind::Named(name, _args) = &replacement_type.kind {
                     if name.name == "Int" || name.name == "UInt" || name.name == "Nat" {
                         // Could be a literal - try to extract
                         ne.clone()

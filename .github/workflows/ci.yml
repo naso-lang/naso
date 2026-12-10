@@ -36,7 +36,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Rust
         run: |
-          apt-get update && apt-get install -y rustc cargo
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+          source $HOME/.cargo/env
+          rustc --version
+          cargo --version
       - name: Install LLVM 17
         run: |
           apt-get update && apt-get install -y wget gpg software-properties-common
@@ -76,7 +79,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Rust
         run: |
-          apt-get update && apt-get install -y rustc cargo
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+          source $HOME/.cargo/env
+          rustc --version
+          cargo --version
       - name: Install LLVM 17
         run: |
           apt-get update && apt-get install -y wget gpg software-properties-common

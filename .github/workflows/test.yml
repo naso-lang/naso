@@ -20,7 +20,10 @@ jobs:
 
       - name: Install Rust
         run: |
-          apt-get update && apt-get install -y rustc cargo
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+          source $HOME/.cargo/env
+          rustc --version
+          cargo --version
 
       - name: Cache cargo
         uses: actions/cache@v4

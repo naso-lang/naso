@@ -144,7 +144,10 @@ jobs:
 
       - name: Install Rust
         run: |
-          apt-get update && apt-get install -y rustc cargo
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+          source $HOME/.cargo/env
+          rustc --version
+          cargo --version
 
       - name: Install LLVM 17
         run: |
@@ -183,7 +186,10 @@ jobs:
 
       - name: Install Rust
         run: |
-          apt-get update && apt-get install -y rustc cargo
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+          source $HOME/.cargo/env
+          rustc --version
+          cargo --version
 
       # `llvm-sys` links LLVM's static component libraries, which includes Polly.
       # `llvm-17-dev` alone does not ship `libPolly.a`, so without `libpolly-17-dev`

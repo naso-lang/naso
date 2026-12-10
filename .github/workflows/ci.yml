@@ -31,28 +31,19 @@ jobs:
   build-linux:
     name: Build Linux
     runs-on: ubuntu-latest
-    container: ubuntu:22.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install Rust
-        run: |
-          apt-get update && apt-get install -y curl
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-          source $HOME/.cargo/env
-          rustc --version
-          cargo --version
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - name: Install LLVM 17
         run: |
-          apt-get update && apt-get install -y wget gpg software-properties-common
-          wget -q https://apt.llvm.org/llvm.sh
-          chmod +x llvm.sh
-          ./llvm.sh 17
-          apt-get update
-          apt-get install -y libpolly-17-dev
+          # Add LLVM jammy repo for LLVM 17 on Ubuntu 26.04
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
+          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/jammy/ llvm-toolchain-jammy-17 main" | tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
+          sudo apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
           echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
           echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
       - name: Build core crates
         run: cargo build --workspace --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
       - name: Build release
@@ -73,29 +64,20 @@ jobs:
   test-linux:
     name: Test Linux
     runs-on: ubuntu-latest
-    container: ubuntu:22.04
     needs: build-linux
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - name: Install Rust
-        run: |
-          apt-get update && apt-get install -y curl
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-          source $HOME/.cargo/env
-          rustc --version
-          cargo --version
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - name: Install LLVM 17
         run: |
-          apt-get update && apt-get install -y wget gpg software-properties-common
-          wget -q https://apt.llvm.org/llvm.sh
-          chmod +x llvm.sh
-          ./llvm.sh 17
-          apt-get update
-          apt-get install -y libpolly-17-dev
+          # Add LLVM jammy repo for LLVM 17 on Ubuntu 26.04
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
+          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/jammy/ llvm-toolchain-jammy-17 main" | tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
+          sudo apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
           echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
           echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
       - name: Run tests
         run: cargo test --workspace --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework

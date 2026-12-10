@@ -9,7 +9,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    container: rust:1.85
+    container: rust:1.98
     strategy:
       fail-fast: false
       matrix:

@@ -31,7 +31,7 @@ jobs:
   build-linux:
     name: Build Linux
     runs-on: ubuntu-latest
-    container: rust:1.85
+    container: rust:1.98
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
@@ -65,7 +65,7 @@ jobs:
   test-linux:
     name: Test Linux
     runs-on: ubuntu-latest
-    container: rust:1.85
+    container: rust:1.98
     needs: build-linux
     continue-on-error: true
     steps:

@@ -135,7 +135,7 @@ jobs:
   build-check:
     name: Build Check (All Crates)
     runs-on: ubuntu-latest
-    container: rust:1.85
+    container: rust:1.98
     timeout-minutes: 20
 
     steps:
@@ -165,7 +165,7 @@ jobs:
   llvm-backend:
     name: LLVM Backend (build, test, execute on CPU)
     runs-on: ubuntu-latest
-    container: rust:1.85
+    container: rust:1.98
     timeout-minutes: 40
 
     env:

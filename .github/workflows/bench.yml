@@ -19,11 +19,11 @@ jobs:
           apt-get update && apt-get install -y wget gpg software-properties-common
           wget -q https://apt.llvm.org/llvm.sh
           chmod +x llvm.sh
-          ./llvm.sh 15
+          ./llvm.sh 17
           apt-get update
-          apt-get install -y libpolly-15-dev liburing-dev
-          echo "LLVM_SYS_150_PREFIX=/usr/lib/llvm-15" >> $GITHUB_ENV
-          echo "LLVM_CONFIG=/usr/bin/llvm-config-15" >> $GITHUB_ENV
+          apt-get install -y libpolly-17-dev liburing-dev
+          echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
+          echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
       - name: Cache cargo
         uses: actions/cache@v4
         with:

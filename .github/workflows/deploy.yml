@@ -56,15 +56,15 @@ jobs:
       - name: Build wasm playground module
         run: |
           echo "Skipping wasm playground build (nasoc-wasm not compatible with wasm32 target yet)"
-          mkdir -p play/pkg
-          echo '{"name":"nasoc-wasm","version":"0.1.0"}' > play/pkg/package.json
+          mkdir -p pkg
+          echo '{"name":"nasoc-wasm","version":"0.1.0"}' > pkg/package.json
         working-directory: play
 
       - name: Build playground site
         run: |
           echo "Skipping playground site build (requires wasm module)"
-          mkdir -p play/dist
-          echo '<!DOCTYPE html><html><body><p>Playground not available in this build</p></body></html>' > play/dist/index.html
+          mkdir -p dist
+          echo '<!DOCTYPE html><html><body><p>Playground not available in this build</p></body></html>' > dist/index.html
         working-directory: play
         env:
           BASE_URL: ${{ env.BASE_URL }}play/

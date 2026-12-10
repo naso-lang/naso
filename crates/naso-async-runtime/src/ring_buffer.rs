@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Cache line size for alignment (typical x86_64)
+#[allow(dead_code)]
 const CACHE_LINE_SIZE: usize = 64;
 
 /// Padding to align to cache line boundaries
@@ -26,6 +27,7 @@ impl<T> CacheAligned<T> {
         &self.value
     }
 
+    #[allow(dead_code)]
     fn get_mut(&mut self) -> &mut T {
         &mut self.value
     }

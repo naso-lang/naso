@@ -5,10 +5,9 @@
 use std::sync::{Arc, OnceLock};
 
 use crate::buffer_registry::{get_buffer_mut, register_buffer};
-use crate::epoll_thread::Completion;
 use crate::runtime::{
     associate_fd_with_worker, get_global, get_worker_completions, init_async_runtime,
-    push_worker_completion, register_worker,
+    push_worker_completion,
 };
 
 /// Global runtime handle for FFI
@@ -298,7 +297,8 @@ pub extern "C" fn naso_register_buffer_v2(buf_ptr: *mut u8, len: usize) -> u32 {
 ///
 /// Returns pointer to buffer data, or null if invalid index.
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_get_buffer_mut_v2(buf_idx: u32, out_len: *mut usize) -> *mut u8 {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn naso_get_buffer_mut_v2(buf_idx: u32, out_len: *mut usize) -> *mut u8 {
     if let Some(slice) = get_buffer_mut(buf_idx) {
         if !out_len.is_null() {
             unsafe {

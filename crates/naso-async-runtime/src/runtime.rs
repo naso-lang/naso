@@ -15,14 +15,14 @@ use crate::ring_buffer::{RingBuffer, SharedRingBuffer};
 /// Global runtime instance
 static GLOBAL_RUNTIME: OnceLock<Mutex<Option<Arc<AsyncRuntime>>>> = OnceLock::new();
 
-/// Per-worker completion queue using thread-local storage
+// Per-worker completion queue using thread-local storage
 thread_local! {
-    static WORKER_COMPLETIONS: std::cell::RefCell<Vec<Completion>> = std::cell::RefCell::new(Vec::new());
+    static WORKER_COMPLETIONS: std::cell::RefCell<Vec<Completion>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Worker ID for current thread
+// Worker ID for current thread
 thread_local! {
-    static WORKER_ID: std::cell::RefCell<Option<usize>> = std::cell::RefCell::new(None);
+    static WORKER_ID: std::cell::RefCell<Option<usize>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Async runtime state
@@ -72,8 +72,7 @@ impl AsyncRuntime {
     pub fn get_worker_completions() -> Vec<Completion> {
         WORKER_COMPLETIONS.with(|cell| {
             let mut completions = cell.borrow_mut();
-            let result = completions.drain(..).collect();
-            result
+            completions.drain(..).collect()
         })
     }
 
@@ -270,8 +269,7 @@ pub fn get_worker_for_fd(fd: u64) -> Option<usize> {
 pub fn get_worker_completions() -> Vec<Completion> {
     WORKER_COMPLETIONS.with(|cell| {
         let mut completions = cell.borrow_mut();
-        let result = completions.drain(..).collect();
-        result
+        completions.drain(..).collect()
     })
 }
 

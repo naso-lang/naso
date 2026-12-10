@@ -301,7 +301,7 @@ fn epoll_thread_loop(
             unsafe {
                 LOOP_COUNT += 1;
             }
-            if unsafe { LOOP_COUNT % 100000 == 0 } {
+            if unsafe { LOOP_COUNT.is_multiple_of(100000) } {
                 eprintln!(
                     "[EPOLL_THREAD] No events, registered fds: {:?}",
                     registered.keys().collect::<Vec<_>>()
@@ -310,8 +310,7 @@ fn epoll_thread_loop(
         }
 
         // 2. Handle events
-        for i in 0..n as usize {
-            let event = events[i];
+        for (i, event) in events.iter().enumerate().take(n as usize) {
             let data = event.u64;
             let flags = event.events as u32;
 
@@ -394,7 +393,7 @@ fn epoll_thread_loop(
         unsafe {
             SUBMISSION_CHECK_COUNT += 1;
         }
-        if unsafe { SUBMISSION_CHECK_COUNT % 1000 == 0 } {
+        if unsafe { SUBMISSION_CHECK_COUNT.is_multiple_of(1000) } {
             eprintln!("[EPOLL_THREAD] Periodic process_submissions call");
             process_submissions(
                 epoll_fd,
@@ -464,7 +463,7 @@ fn process_submissions(
             }
             OpCode::Close => {
                 // Remove from epoll
-                if let Some(_) = registered.remove(&sub.fd) {
+                if registered.remove(&sub.fd).is_some() {
                     let mut event = epoll_event { events: 0, u64: 0 };
                     unsafe {
                         epoll_ctl(epoll_fd, EPOLL_CTL_DEL, sub.fd as c_int, &mut event);
@@ -477,13 +476,6 @@ fn process_submissions(
                     result: 0,
                     flags: 0,
                 });
-            }
-            _ => {
-                // OpCode::Accept is handled by dedicated accept thread, not epoll
-                eprintln!(
-                    "[EPOLL_THREAD] Ignoring OpCode::{:?} in epoll thread (should not happen)",
-                    sub.op
-                );
             }
         }
     }

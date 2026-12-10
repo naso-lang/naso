@@ -452,6 +452,10 @@ fn expr_contains_var(expr: &PirExpr, var: &str) -> bool {
             expr_contains_var(target, var) || expr_contains_var(value, var)
         }
         PirExpr::Cast { expr, .. } => expr_contains_var(expr, var),
+        // String/struct/array literals don't contain variable references
+        PirExpr::StringLit(_) | PirExpr::Struct { .. } | PirExpr::Array { .. } | PirExpr::ArrayRepeat { .. } => false,
+        // Async/await don't contain variable references in their inner expr for this check
+        PirExpr::Async(_) | PirExpr::Await(_) => false,
         PirExpr::IntLit(_) | PirExpr::FloatLit(_) | PirExpr::BoolLit(_) => false,
     }
 }

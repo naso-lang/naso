@@ -1553,7 +1553,7 @@ fn substitute_type(ty: &Type, subst: &std::collections::HashMap<Ident, Type>) ->
             // when the generic name is used in TypeKind::Named
             ty.clone()
         }
-        TypeKind::Named(name, _args) => {
+        TypeKind::Named(name, args) => {
             // Check if the name itself is a generic parameter to substitute
             if let Some(replacement) = subst.get(name) {
                 // If the name is in our substitution map, use the replacement
@@ -1568,7 +1568,7 @@ fn substitute_type(ty: &Type, subst: &std::collections::HashMap<Ident, Type>) ->
             } else {
                 // Substitute type arguments
                 let mut new_args = Vec::new();
-                for arg in _args {
+                for arg in args {
                     new_args.push(substitute_type_arg(arg, subst));
                 }
                 Type::new(

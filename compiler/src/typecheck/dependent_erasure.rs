@@ -23,12 +23,6 @@ pub enum ErasureMode {
     Hybrid,
 }
 
-impl Default for ErasureMode {
-    fn default() -> Self {
-        ErasureMode::Hybrid
-    }
-}
-
 /// Dependent type with proof obligations
 #[derive(Debug, Clone)]
 pub struct DependentType {

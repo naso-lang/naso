@@ -42,12 +42,10 @@ jobs:
       - name: Install LLVM 17
         run: |
           apt-get update && apt-get install -y wget gpg
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
-          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/jammy/ llvm-toolchain-jammy-17 main" | tee /etc/apt/sources.list.d/llvm.list
-          apt-get update
-          apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
-          echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
-          echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
+          # Use system LLVM 15 from Ubuntu 22.04 default repos
+          apt-get install -y llvm-15 clang-15 lld-15 libpolly-15-dev
+          echo "LLVM_SYS_150_PREFIX=/usr/lib/llvm-15" >> $GITHUB_ENV
+          echo "LLVM_CONFIG=/usr/bin/llvm-config-15" >> $GITHUB_ENV
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -88,12 +86,10 @@ jobs:
       - name: Install LLVM 17
         run: |
           apt-get update && apt-get install -y wget gpg
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
-          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/jammy/ llvm-toolchain-jammy-17 main" | tee /etc/apt/sources.list.d/llvm.list
-          apt-get update
-          apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
-          echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
-          echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
+          # Use system LLVM 15 from Ubuntu 22.04 default repos
+          apt-get install -y llvm-15 clang-15 lld-15 libpolly-15-dev
+          echo "LLVM_SYS_150_PREFIX=/usr/lib/llvm-15" >> $GITHUB_ENV
+          echo "LLVM_CONFIG=/usr/bin/llvm-config-15" >> $GITHUB_ENV
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2

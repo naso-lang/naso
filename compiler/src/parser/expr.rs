@@ -78,7 +78,7 @@ impl<'a> Parser<'a> {
                 next_id(),
             );
         } else if let Some((_op, _)) = self.peek_compound_assign() {
-            let (op, op_token) = self.peek_compound_assign().unwrap();
+            let (_op, op_token) = self.peek_compound_assign().unwrap();
             self.bump(); // consume the compound assignment token
             let rhs = self.parse_expr();
             let span = lhs.span.merge(rhs.span);

@@ -20,7 +20,7 @@ jobs:
 
       - name: Install LLVM 17
         run: |
-          apt-get update && apt-get install -y wget gpg software-properties-common
+          apt-get update && apt-get install -y wget gpg
           wget -q https://apt.llvm.org/llvm.sh
           chmod +x llvm.sh
           ./llvm.sh 17

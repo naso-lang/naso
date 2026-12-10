@@ -144,14 +144,12 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Install LLVM
+      - name: Install LLVM 17
         run: |
-          sudo apt-get update
-          # Install LLVM from official LLVM apt repo for complete optimization passes
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
-          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/resolute/ llvm-toolchain-resolute-17 main" | sudo tee /etc/apt/sources.list.d/llvm.list
-          sudo apt-get update
-          sudo apt-get install -y llvm-17 clang-17 lld-17 libpolly-17-dev
+          # Use official LLVM installation script which works on any Ubuntu version
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 17
           echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> $GITHUB_ENV
           echo "LLVM_CONFIG=/usr/bin/llvm-config-17" >> $GITHUB_ENV
 
@@ -187,12 +185,10 @@ jobs:
       # own CI installs the same package.
       - name: Install LLVM 17
         run: |
-          sudo apt-get update
-          # Install LLVM from official LLVM apt repo for complete optimization passes
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg
-          echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/resolute/ llvm-toolchain-resolute-17 main" | sudo tee /etc/apt/sources.list.d/llvm.list
-          sudo apt-get update
-          sudo apt-get install -y llvm-17-dev libpolly-17-dev clang-17
+          # Use official LLVM installation script which works on any Ubuntu version
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 17
           # `llvm-config-17` finds its own prefix; llvm-sys looks for `llvm-config`.
           echo "/usr/lib/llvm-17/bin" >> "$GITHUB_PATH"
           echo "LLVM_SYS_170_PREFIX=/usr/lib/llvm-17" >> "$GITHUB_ENV"

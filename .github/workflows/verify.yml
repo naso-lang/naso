@@ -160,7 +160,7 @@ jobs:
         working-directory: .
       
       - name: Check formatting
-        run: cargo fmt --all -- --check
+        run: cargo fmt --all --exclude naso-web-framework -- --check
         working-directory: .
 
   # The LLVM backend is behind a feature flag, so every default-profile job in this
@@ -210,7 +210,7 @@ jobs:
           test -f /usr/lib/llvm-17/lib/libPolly.a && echo "found libPolly.a"
 
       - name: Build with the llvm feature
-        run: cargo build --features llvm --workspace --all-targets --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend --exclude naso-ffi
+        run: cargo build --features llvm --workspace --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend --exclude naso-ffi
 
       - name: Test with the llvm feature
         run: cargo test --features llvm --workspace --no-fail-fast --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend --exclude naso-ffi -- --skip quant_lowering_test

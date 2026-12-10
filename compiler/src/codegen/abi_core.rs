@@ -165,18 +165,22 @@ fn lower_type_kind_to_aggregate(
             }]))
         }
         TypeKind::Tensor(dims) => {
-            let elem_types: CodegenResult<Vec<_>> =
-                dims.iter().map(|d| lower_pir_type(d, quantities, type_defs)).collect();
+            let elem_types: CodegenResult<Vec<_>> = dims
+                .iter()
+                .map(|d| lower_pir_type(d, quantities, type_defs))
+                .collect();
             Ok(LlvmAggregateType::Struct(
                 elem_types?
                     .into_iter()
                     .enumerate()
                     .map(|(i, qt)| StructField {
                         name: format!("dim_{}", i),
-                        ty: QuantityAwareType::Linear(LlvmAggregateType::Struct(vec![StructField {
-                            name: "elem".to_string(),
-                            ty: qt,
-                        }])),
+                        ty: QuantityAwareType::Linear(LlvmAggregateType::Struct(vec![
+                            StructField {
+                                name: "elem".to_string(),
+                                ty: qt,
+                            },
+                        ])),
                     })
                     .collect(),
             ))
@@ -279,7 +283,6 @@ fn lower_type_kind_to_aggregate(
             },
         ])),
         TypeKind::Char => Ok(LlvmAggregateType::Int(IntWidth::I32)),
-        TypeKind::Quint8 => Ok(LlvmAggregateType::Int(IntWidth::I32)),
         TypeKind::Pointer(_) => Ok(LlvmAggregateType::Int(IntWidth::I64)),
     }
 }

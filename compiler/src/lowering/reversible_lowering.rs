@@ -107,12 +107,11 @@
 //! spend the effort now.
 
 use super::{LoweringContext, LoweringError};
-use crate::ast::{Mutability, Quantity};
+use crate::ast::Quantity;
 use crate::ir::{
     AffineDomain, AffineMap, Matrix, PirExpr, PirStatement, QuantityMap, ScheduleNode,
     ScheduleTree, StmtId,
 };
-use naso_gates::statevector::Gate;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 

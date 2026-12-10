@@ -4,7 +4,7 @@
 //! to state machines and FFI calls. Unlike async blocks (handled in llvm/async_lowering.rs),
 //! this operates at the PIR level and generates the async state machine structure.
 
-use crate::codegen::error::{CodegenError, CodegenResult};
+use crate::codegen::error::CodegenResult;
 use crate::ir::pir_types::{PirExpr, PirFunction, PirModule, PirStatement};
 
 /// Async state machine state
@@ -159,15 +159,11 @@ fn collect_async_info(expr: &PirExpr, info: &mut AsyncFunctionInfo) {
             collect_async_info(target, info);
             collect_async_info(value, info);
         }
-        PirExpr::Return { value } => {
-            if let Some(v) = value {
-                collect_async_info(v, info);
-            }
+        PirExpr::Return { value: Some(v) } => {
+            collect_async_info(v, info);
         }
-        PirExpr::Break { value } => {
-            if let Some(v) = value {
-                collect_async_info(v, info);
-            }
+        PirExpr::Break { value: Some(v) } => {
+            collect_async_info(v, info);
         }
         PirExpr::QuantumOp { args, qubits, .. } => {
             for arg in args {
@@ -234,8 +230,8 @@ fn extract_vars_recursive(expr: &PirExpr, vars: &mut Vec<String>) {
 
 /// Generate the state machine struct type definition
 fn generate_state_machine_struct(
-    module: &mut PirModule,
-    info: &AsyncFunctionInfo,
+    _module: &mut PirModule,
+    _info: &AsyncFunctionInfo,
 ) -> CodegenResult<()> {
     // Add state machine type to module metadata
     // In a real implementation, this would emit a struct definition
@@ -244,7 +240,7 @@ fn generate_state_machine_struct(
 }
 
 /// Generate the poll function for the async state machine
-fn generate_poll_function(module: &mut PirModule, info: &AsyncFunctionInfo) -> CodegenResult<()> {
+fn generate_poll_function(_module: &mut PirModule, _info: &AsyncFunctionInfo) -> CodegenResult<()> {
     // The poll function dispatches based on state:
     // - State 0 (Start): Run until first await
     // - State N (Yielded): Resume from await point N
@@ -260,8 +256,8 @@ fn generate_poll_function(module: &mut PirModule, info: &AsyncFunctionInfo) -> C
 /// 3. A polling loop with naso_check_read_completion
 /// 4. A resume block that continues execution
 pub fn await_point_lowering(
-    module: &mut PirModule,
-    func: &PirFunction,
+    _module: &mut PirModule,
+    _func: &PirFunction,
     is_async: bool,
 ) -> CodegenResult<()> {
     if !is_async {
@@ -461,7 +457,7 @@ pub fn state_machine_gen(func: &PirFunction, info: &AsyncFunctionInfo) -> Codege
     output.push_str("    match state {\n");
     output.push_str("        0 => { /* Start: run until first await */ }\n");
 
-    for (i, await_point) in info.await_points.iter().enumerate() {
+    for (i, _await_point) in info.await_points.iter().enumerate() {
         let state_num = i + 1;
         let await_idx = i;
         output.push_str(&format!(

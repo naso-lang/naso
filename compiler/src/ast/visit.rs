@@ -7,7 +7,8 @@
 #![allow(clippy::collapsible_if)]
 
 use crate::ast::{
-    AssocTypeDef, Block, ConstDef, Expr, Function, ImplAssocType, ImplItem, Item, Module, Param, Program, Stmt, TraitDef, TraitFnSig, TraitImpl, TraitItem, Type, TypeDef,
+    AssocTypeDef, Block, ConstDef, Expr, Function, ImplAssocType, Item, Module, Param,
+    Program, Stmt, TraitDef, TraitFnSig, TraitImpl, Type, TypeDef,
 };
 
 /// A visitor over the AST.
@@ -438,9 +439,7 @@ pub mod walk {
                 }
                 visitor.visit_expr(body)
             }
-            ExprKind::Loop(body) => {
-                walk_block(visitor, body)
-            }
+            ExprKind::Loop(body) => walk_block(visitor, body),
             ExprKind::Return(e) | ExprKind::Break(e) => {
                 if let Some(inner) = e {
                     visitor.visit_expr(inner)

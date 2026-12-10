@@ -41,7 +41,7 @@ fn infer_cast(
                 | TypeKind::Function(_, _)
         )
     };
-    /// Also allow String -> Pointer casts (for C string literals)
+    // Also allow String -> Pointer casts (for C string literals)
     let is_string_to_ptr = matches!(
         (&from.kind, &target.kind),
         (TypeKind::String, TypeKind::Pointer(_))

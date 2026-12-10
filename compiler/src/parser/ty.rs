@@ -336,10 +336,6 @@ impl<'a> Parser<'a> {
                 self.bump();
                 Type::new(TypeKind::String, Quantity::Many, Span::default())
             }
-            Some(TK::TypeIdent(s)) if s == "String" => {
-                self.bump();
-                Type::new(TypeKind::String, Quantity::Many, Span::default())
-            }
             None => self.unexpected("a type"),
             Some(_) => self.unexpected("a type"),
         }
@@ -351,7 +347,7 @@ impl<'a> Parser<'a> {
     fn parse_named_type(&mut self) -> Type {
         let start = self.pos;
         let mut path = Vec::new();
-        
+
         // Parse first segment
         let tok = self.bump().expect("type name token");
         let span = token_span(&tok);
@@ -366,17 +362,21 @@ impl<'a> Parser<'a> {
             }
         };
         path.push(first);
-        
+
         // Parse remaining segments with ::
         while self.eat(TK::ColonColon) {
             let seg = self.parse_ident();
             path.push(seg);
         }
-        
+
         // Use the last segment as the name, with the full path as args context
         // For now, just use the last identifier as the name
         let name = path.last().cloned().unwrap();
-        Type::new(TypeKind::Named(name, Vec::new()), Quantity::Many, self.span_from(start))
+        Type::new(
+            TypeKind::Named(name, Vec::new()),
+            Quantity::Many,
+            self.span_from(start),
+        )
     }
 
     /// Parse an atomic type (used for projection/reversible wrappers).
@@ -419,13 +419,13 @@ impl<'a> Parser<'a> {
             _ => NatExpr::Var(Ident::new("unknown", expr.span)),
         }
     }
-    
+
     /// Parse function pointer type: fn(param1: T1, param2: T2, ...) -> Ret
     fn parse_function_pointer_type(&mut self) -> Type {
         let start = self.pos;
         self.expect(TK::Fn); // consume 'fn'
         self.expect(TK::LParen); // consume '('
-        
+
         let mut params = Vec::new();
         if !self.at(TK::RParen) {
             while !self.loop_should_stop() {
@@ -441,16 +441,20 @@ impl<'a> Parser<'a> {
             }
         }
         self.expect(TK::RParen); // consume ')'
-        
+
         // Parse return type (optional, defaults to Unit)
         let ret_ty = if self.eat(TK::Arrow) {
             self.parse_type()
         } else {
             Type::unit(Span::default())
         };
-        
+
         let span = self.span_from(start);
-        Type::new(TypeKind::Function(params, Box::new(ret_ty)), Quantity::Many, span)
+        Type::new(
+            TypeKind::Function(params, Box::new(ret_ty)),
+            Quantity::Many,
+            span,
+        )
     }
 }
 

@@ -12,7 +12,7 @@ pub mod reversible_lowering;
 pub mod simd;
 pub mod uncomputation;
 
-use crate::ast::{Mutability, Program, Quantity};
+use crate::ast::Program;
 use crate::ir::validate::validate_pir;
 use crate::ir::{
     AccessRelations, AffineDomain, AffineMap, PirModule, PirStatement, QuantityMap, ScheduleNode,
@@ -486,9 +486,7 @@ impl LoweringContext {
             }
             // User-defined structs (like Stream, Listener) are passed as opaque pointers
             // with no ABI layout knowledge. They are treated as scalars for now.
-            crate::ast::ty::TypeKind::Named(n, _)
-                if n.name == "Stream" || n.name == "Listener" =>
-            {
+            crate::ast::ty::TypeKind::Named(n, _) if n.name == "Stream" || n.name == "Listener" => {
                 ParamKind::Scalar(crate::ir::pir_types::ElemType::I64)
             }
             crate::ast::ty::TypeKind::Pointer(_) => {
@@ -517,17 +515,17 @@ impl LoweringContext {
                 ))
             }
             _ => match elem_kind(ty) {
-                            Some(elem) => ParamKind::Scalar(elem),
-                            None => ParamKind::Unsupported(format!("{ty}")),
-                        },
-                    }
-                }
+                Some(elem) => ParamKind::Scalar(elem),
+                None => ParamKind::Unsupported(format!("{ty}")),
+            },
+        }
+    }
 
-                fn lower_item(&mut self, item: &crate::ast::Item) -> Result<(), LoweringError> {
-                    use crate::ast::Item;
+    fn lower_item(&mut self, item: &crate::ast::Item) -> Result<(), LoweringError> {
+        use crate::ast::Item;
 
-                    match item {
-                        Item::Function(func) => {
+        match item {
+            Item::Function(func) => {
                 // Every function is lowered, not just `main`.
                 //
                 // This previously skipped anything not named `main`, so
@@ -584,7 +582,8 @@ impl LoweringContext {
                 // void function emits `ret void` without running it. The whole
                 // body vanishes silently.
                 let stmts_len = func.body.stmts.len();
-                let returns_value = !matches!(self.return_type(func), crate::ir::pir_types::FnReturn::Void);
+                let returns_value =
+                    !matches!(self.return_type(func), crate::ir::pir_types::FnReturn::Void);
                 //
                 // `forall` is EXCLUDED. `is_control_flow_stmt` includes it, because a
                 // `forall` statement also needs no trailing semicolon, but a `forall` is
@@ -805,7 +804,10 @@ impl LoweringContext {
     }
 
     /// Lower an extern block into PIR extern functions
-    fn lower_extern_block(&mut self, extern_block: &crate::ast::ExternBlock) -> Result<(), LoweringError> {
+    fn lower_extern_block(
+        &mut self,
+        extern_block: &crate::ast::ExternBlock,
+    ) -> Result<(), LoweringError> {
         for extern_fn in &extern_block.functions {
             let params: Vec<crate::ir::pir_types::ExternParam> = extern_fn
                 .params
@@ -818,11 +820,12 @@ impl LoweringContext {
                 })
                 .collect();
             let return_type = extern_fn.ret_ty.as_ref().map(|t| format!("{:?}", t.kind));
-            self.extern_functions.push(crate::ir::pir_types::ExternFunction {
-                name: extern_fn.name.name.clone(),
-                params,
-                return_type,
-            });
+            self.extern_functions
+                .push(crate::ir::pir_types::ExternFunction {
+                    name: extern_fn.name.name.clone(),
+                    params,
+                    return_type,
+                });
         }
         Ok(())
     }
@@ -1543,7 +1546,8 @@ impl LoweringContext {
                     return Ok(PirExpr::IntLit(5)); // Hardcoded for now
                 }
                 // For other method calls, use mangled name
-                let name = format!("{}__{}",
+                let name = format!(
+                    "{}__{}",
                     match &receiver {
                         PirExpr::Var(v) => v.clone(),
                         PirExpr::Call { name, .. } => name.clone(),
@@ -1575,7 +1579,7 @@ impl LoweringContext {
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(PirExpr::Array { items })
             }
-            ExprKind::Struct(name, fields) => {
+            ExprKind::Struct(_name, fields) => {
                 // Lower struct as a tuple of its fields
                 let items = fields
                     .iter()

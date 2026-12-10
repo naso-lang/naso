@@ -144,7 +144,7 @@ jobs:
 
       - name: Install LLVM 17
         run: |
-          apt-get update && apt-get install -y wget gpg
+          apt-get update && apt-get install -y wget gpg lsb-release
           wget -q https://apt.llvm.org/llvm.sh
           chmod +x llvm.sh
           ./llvm.sh 17

@@ -14,7 +14,10 @@ use cranelift::prelude::{
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{FuncId, Linkage, Module, default_libcall_names};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU64, Ordering},
+};
 use std::time::Instant;
 
 /// Profile data for a function
@@ -190,7 +193,10 @@ impl SelfOptimizingJit {
     /// Get or create profile for a function
     pub fn get_profile(&self, func_id: FuncId) -> Arc<Mutex<FunctionProfile>> {
         let mut profiles = self.profiles.lock().unwrap();
-        profiles.entry(func_id).or_insert_with(|| Arc::new(Mutex::new(FunctionProfile::default()))).clone()
+        profiles
+            .entry(func_id)
+            .or_insert_with(|| Arc::new(Mutex::new(FunctionProfile::default())))
+            .clone()
     }
 
     /// Record a function call (called from generated code)
@@ -269,7 +275,7 @@ impl SelfOptimizingJit {
         // Update the profile's optimization level to trigger recompilation
         profile.opt_level = next_opt_level;
         self.stats.tier_promotions.fetch_add(1, Ordering::Relaxed);
-        
+
         // In a real implementation, we'd queue this for background compilation
         // For now, the opt_level update will be picked up on the next record_call
     }
@@ -295,9 +301,15 @@ impl SelfOptimizingJit {
         let result = self.compile_trivial_function_at_tier(func_id, opt_level)?;
 
         let compile_time = start.elapsed().as_nanos() as u64;
-        self.stats.total_compilations.fetch_add(1, Ordering::Relaxed);
-        self.stats.successful_compilations.fetch_add(1, Ordering::Relaxed);
-        self.stats.total_compile_time_ns.fetch_add(compile_time, Ordering::Relaxed);
+        self.stats
+            .total_compilations
+            .fetch_add(1, Ordering::Relaxed);
+        self.stats
+            .successful_compilations
+            .fetch_add(1, Ordering::Relaxed);
+        self.stats
+            .total_compile_time_ns
+            .fetch_add(compile_time, Ordering::Relaxed);
 
         Ok(CompilationResult {
             func_id,
@@ -351,17 +363,16 @@ impl SelfOptimizingJit {
 
         self.module
             .define_function(func_id, &mut self.ctx)
-            .map_err(|e| CodegenError::CraneliftError(format!("Failed to define function: {}", e)))?;
+            .map_err(|e| {
+                CodegenError::CraneliftError(format!("Failed to define function: {}", e))
+            })?;
 
         self.module.clear_context(&mut self.ctx);
         Ok(())
     }
 
     /// Execute a compiled function with profiling
-    pub fn execute_profiled(
-        &mut self,
-        func_id: FuncId,
-    ) -> CodegenResult<(i32, u64)> {
+    pub fn execute_profiled(&mut self, func_id: FuncId) -> CodegenResult<(i32, u64)> {
         let profile = self.get_profile(func_id);
 
         // Record call
@@ -480,7 +491,9 @@ pub struct OsrManager {
 
 impl OsrManager {
     pub fn new() -> Self {
-        Self { osr_entries: HashMap::new() }
+        Self {
+            osr_entries: HashMap::new(),
+        }
     }
 
     /// Register an OSR entry point
@@ -490,7 +503,8 @@ impl OsrManager {
 
     /// Check if OSR is available for a function at a point
     pub fn can_osr(&self, func_id: FuncId, block_id: u32) -> bool {
-        self.osr_entries.get(&func_id)
+        self.osr_entries
+            .get(&func_id)
             .map(|e| e.block_id == block_id)
             .unwrap_or(false)
     }

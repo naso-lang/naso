@@ -157,7 +157,11 @@ pub struct Observable {
 
 impl Observable {
     pub fn new(pauli_string: String, coefficient: f64, qubits: Vec<usize>) -> Self {
-        Self { pauli_string, coefficient, qubits }
+        Self {
+            pauli_string,
+            coefficient,
+            qubits,
+        }
     }
 
     pub fn z(qubit: usize) -> Self {
@@ -197,7 +201,7 @@ pub struct BackendProperties {
     pub n_qubits: usize,
     pub basis_gates: Vec<String>,
     pub coupling_map: Vec<[usize; 2]>,
-    pub dt: Option<f64>, // dt in seconds
+    pub dt: Option<f64>,  // dt in seconds
     pub dtm: Option<f64>, // dtm in seconds
     pub meas_map: Option<Vec<Vec<usize>>>,
     pub qubit_properties: Vec<QubitProperty>,

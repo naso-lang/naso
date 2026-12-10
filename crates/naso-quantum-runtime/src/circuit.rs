@@ -185,7 +185,10 @@ impl CircuitBuilder {
     }
 
     pub fn ccx(&mut self, control1: usize, control2: usize, target: usize) -> &mut Self {
-        self.add_gate(GateOperation::new("CCX".to_string(), vec![control1, control2, target]));
+        self.add_gate(GateOperation::new(
+            "CCX".to_string(),
+            vec![control1, control2, target],
+        ));
         self
     }
 
@@ -215,17 +218,23 @@ impl CircuitBuilder {
     }
 
     pub fn crx(&mut self, control: usize, target: usize, angle: f64) -> &mut Self {
-        self.add_gate(GateOperation::new("CRX".to_string(), vec![control, target]).with_params(vec![angle]));
+        self.add_gate(
+            GateOperation::new("CRX".to_string(), vec![control, target]).with_params(vec![angle]),
+        );
         self
     }
 
     pub fn cry(&mut self, control: usize, target: usize, angle: f64) -> &mut Self {
-        self.add_gate(GateOperation::new("CRY".to_string(), vec![control, target]).with_params(vec![angle]));
+        self.add_gate(
+            GateOperation::new("CRY".to_string(), vec![control, target]).with_params(vec![angle]),
+        );
         self
     }
 
     pub fn crz(&mut self, control: usize, target: usize, angle: f64) -> &mut Self {
-        self.add_gate(GateOperation::new("CRZ".to_string(), vec![control, target]).with_params(vec![angle]));
+        self.add_gate(
+            GateOperation::new("CRZ".to_string(), vec![control, target]).with_params(vec![angle]),
+        );
         self
     }
 
@@ -245,17 +254,26 @@ impl CircuitBuilder {
     }
 
     pub fn cphase(&mut self, control: usize, target: usize, angle: f64) -> &mut Self {
-        self.add_gate(GateOperation::new("CPHASE".to_string(), vec![control, target]).with_params(vec![angle]));
+        self.add_gate(
+            GateOperation::new("CPHASE".to_string(), vec![control, target])
+                .with_params(vec![angle]),
+        );
         self
     }
 
     pub fn cswap(&mut self, control: usize, target1: usize, target2: usize) -> &mut Self {
-        self.add_gate(GateOperation::new("CSWAP".to_string(), vec![control, target1, target2]));
+        self.add_gate(GateOperation::new(
+            "CSWAP".to_string(),
+            vec![control, target1, target2],
+        ));
         self
     }
 
     pub fn measure(&mut self, qubit: usize, clbit: usize) -> &mut Self {
-        self.add_gate(GateOperation::new("MEASURE".to_string(), vec![qubit, clbit]));
+        self.add_gate(GateOperation::new(
+            "MEASURE".to_string(),
+            vec![qubit, clbit],
+        ));
         self
     }
 
@@ -332,11 +350,17 @@ impl QuantumCircuit {
     }
 
     pub fn count_gate(&self, name: &str) -> usize {
-        self.operations.iter().filter(|op| op.name.to_ascii_lowercase() == name.to_ascii_lowercase()).count()
+        self.operations
+            .iter()
+            .filter(|op| op.name.to_ascii_lowercase() == name.to_ascii_lowercase())
+            .count()
     }
 
     /// Simulate this circuit using the state vector simulator
-    pub fn simulate(&self, config: &crate::simulator::SimulationConfig) -> Result<crate::execution::ExecutionResult> {
+    pub fn simulate(
+        &self,
+        config: &crate::simulator::SimulationConfig,
+    ) -> Result<crate::execution::ExecutionResult> {
         let simulator = crate::simulator::StateVectorSimulator::new(config.clone());
         simulator.simulate(self)
     }
@@ -353,10 +377,20 @@ impl QuantumCircuit {
 
         for op in &self.operations {
             let name = op.name.to_ascii_lowercase();
-            let qubits = op.qubits.iter().map(|q| format!("q[{}]", q)).collect::<Vec<_>>().join(", ");
-            
+            let qubits = op
+                .qubits
+                .iter()
+                .map(|q| format!("q[{}]", q))
+                .collect::<Vec<_>>()
+                .join(", ");
+
             if !op.params.is_empty() {
-                let params = op.params.iter().map(|p| format!("{:.10}", p)).collect::<Vec<_>>().join(", ");
+                let params = op
+                    .params
+                    .iter()
+                    .map(|p| format!("{:.10}", p))
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 qasm.push_str(&format!("{}({}) {};\n", name, params, qubits));
             } else {
                 qasm.push_str(&format!("{} {};\n", name, qubits));
@@ -370,19 +404,32 @@ impl QuantumCircuit {
         let mut qir = String::new();
         qir.push_str(&format!("declare void @qir_entry() {{\n"));
         qir.push_str("entry:\n");
-        
+
         for op in &self.operations {
             let name = op.name.to_ascii_lowercase();
-            let qubits = op.qubits.iter().map(|q| format!("%q{}", q)).collect::<Vec<_>>().join(", ");
-            
+            let qubits = op
+                .qubits
+                .iter()
+                .map(|q| format!("%q{}", q))
+                .collect::<Vec<_>>()
+                .join(", ");
+
             if !op.params.is_empty() {
-                let params = op.params.iter().map(|p| format!("{}", p)).collect::<Vec<_>>().join(", ");
-                qir.push_str(&format!("  call void @qir.{}({}, {})\n", name, params, qubits));
+                let params = op
+                    .params
+                    .iter()
+                    .map(|p| format!("{}", p))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                qir.push_str(&format!(
+                    "  call void @qir.{}({}, {})\n",
+                    name, params, qubits
+                ));
             } else {
                 qir.push_str(&format!("  call void @qir.{}({})\n", name, qubits));
             }
         }
-        
+
         qir.push_str("  ret void\n");
         qir.push_str("}\n");
         qir

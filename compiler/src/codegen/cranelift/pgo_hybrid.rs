@@ -86,7 +86,11 @@ impl PgoDatabase {
                 }
                 // Merge hints (deduplicate)
                 for hint in profile.optimization_hints {
-                    if !existing.optimization_hints.iter().any(|h| std::mem::discriminant(h) == std::mem::discriminant(&hint)) {
+                    if !existing
+                        .optimization_hints
+                        .iter()
+                        .any(|h| std::mem::discriminant(h) == std::mem::discriminant(&hint))
+                    {
                         existing.optimization_hints.push(hint);
                     }
                 }
@@ -99,12 +103,14 @@ impl PgoDatabase {
 
     /// Export to JSON for storage
     pub fn to_json(&self) -> CodegenResult<String> {
-        serde_json::to_string_pretty(self).map_err(|e| CodegenError::InternalError(format!("PGO serialization failed: {}", e)))
+        serde_json::to_string_pretty(self)
+            .map_err(|e| CodegenError::InternalError(format!("PGO serialization failed: {}", e)))
     }
 
     /// Import from JSON
     pub fn from_json(json: &str) -> CodegenResult<Self> {
-        serde_json::from_str(json).map_err(|e| CodegenError::InternalError(format!("PGO deserialization failed: {}", e)))
+        serde_json::from_str(json)
+            .map_err(|e| CodegenError::InternalError(format!("PGO deserialization failed: {}", e)))
     }
 }
 
@@ -212,7 +218,11 @@ impl HybridPgoManager {
             None
         };
 
-        Ok(Self { database, jit, config })
+        Ok(Self {
+            database,
+            jit,
+            config,
+        })
     }
 
     /// Get the PGO database
@@ -251,7 +261,11 @@ impl HybridPgoManager {
                 total_cycles: profile.total_time_ns / 1_000_000, // Convert to approximate cycles
                 hot_blocks: profile.hot_blocks.clone(),
                 hot_edges: profile.hot_edges.clone(),
-                hints: profile.optimization_hints.iter().map(|h| h.clone().into()).collect(),
+                hints: profile
+                    .optimization_hints
+                    .iter()
+                    .map(|h| h.clone().into())
+                    .collect(),
             };
             function_entries.push(entry);
         }
@@ -267,7 +281,9 @@ impl HybridPgoManager {
     pub fn save(&self) -> CodegenResult<()> {
         if let Some(path) = &self.config.database_path {
             let json = self.database.lock().unwrap().to_json()?;
-            std::fs::write(path, json).map_err(|e| CodegenError::InternalError(format!("Failed to write PGO database: {}", e)))?;
+            std::fs::write(path, json).map_err(|e| {
+                CodegenError::InternalError(format!("Failed to write PGO database: {}", e))
+            })?;
         }
         Ok(())
     }
@@ -275,8 +291,7 @@ impl HybridPgoManager {
     /// Check if AOT recompilation is recommended
     pub fn should_recompile_aot(&self) -> bool {
         let db = self.database.lock().unwrap();
-        db.jit_runs >= self.config.min_jit_runs_before_recompile
-            && !db.profiles.is_empty()
+        db.jit_runs >= self.config.min_jit_runs_before_recompile && !db.profiles.is_empty()
     }
 }
 
@@ -316,7 +331,9 @@ impl From<SerializableHint> for LlvmPgoHint {
             SerializableHint::CandidateForVectorization => LlvmPgoHint::Vectorize,
             SerializableHint::CandidateForUnrolling => LlvmPgoHint::Unroll,
             SerializableHint::CandidateForSpecialization => LlvmPgoHint::Specialize,
-            SerializableHint::CandidateForDevirtualization(trait_name) => LlvmPgoHint::Devirtualize(trait_name),
+            SerializableHint::CandidateForDevirtualization(trait_name) => {
+                LlvmPgoHint::Devirtualize(trait_name)
+            }
             _ => LlvmPgoHint::Inline, // Default fallback
         }
     }
@@ -381,9 +398,10 @@ impl AotRecompiler {
         if !self.config.profile_guided_vectorization {
             return false;
         }
-        self.pgo_data.functions.iter().any(|f| {
-            f.name == func_name && f.hints.contains(&LlvmPgoHint::Vectorize)
-        })
+        self.pgo_data
+            .functions
+            .iter()
+            .any(|f| f.name == func_name && f.hints.contains(&LlvmPgoHint::Vectorize))
     }
 
     /// Get devirtualization candidates
@@ -466,7 +484,7 @@ impl HybridPipeline {
         // In real implementation: run JIT with profiling enabled
         // Collect profiles and update database
         self.manager.collect_jit_profiles()?;
-        
+
         if self.manager.should_recompile_aot() {
             self.state = PipelineState::AotRecompilation;
         }

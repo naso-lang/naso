@@ -14,9 +14,15 @@ pub enum ConfigSource {
     /// File (JSON, YAML, TOML)
     File(String),
     /// Kubernetes ConfigMap
-    K8sConfigMap { name: String, namespace: Option<String> },
+    K8sConfigMap {
+        name: String,
+        namespace: Option<String>,
+    },
     /// Kubernetes Secret
-    K8sSecret { name: String, namespace: Option<String> },
+    K8sSecret {
+        name: String,
+        namespace: Option<String>,
+    },
     /// Consul
     Consul(String),
     /// Etcd
@@ -24,7 +30,10 @@ pub enum ConfigSource {
     /// Vault
     Vault(String),
     /// Remote HTTP endpoint
-    Http { url: String, headers: HashMap<String, String> },
+    Http {
+        url: String,
+        headers: HashMap<String, String>,
+    },
 }
 
 /// Configuration manager
@@ -72,7 +81,12 @@ impl ConfigManager {
             ConfigSource::K8sSecret { name, namespace } => {
                 // Would load from K8s API
             }
-            _ => return Err(CloudError::NotImplemented(format!("Config source not implemented: {:?}", source))),
+            _ => {
+                return Err(CloudError::NotImplemented(format!(
+                    "Config source not implemented: {:?}",
+                    source
+                )));
+            }
         }
         Ok(())
     }
@@ -81,7 +95,8 @@ impl ConfigManager {
         let content = std::fs::read_to_string(path)
             .map_err(|_| CloudError::ConfigFileNotFound(path.into()))?;
 
-        let ext = Path::new(path).extension()
+        let ext = Path::new(path)
+            .extension()
             .and_then(|e| e.to_str())
             .unwrap_or("");
 
@@ -89,7 +104,12 @@ impl ConfigManager {
             "json" => self.parse_json(&content)?,
             "yaml" | "yml" => self.parse_yaml(&content)?,
             "toml" => self.parse_toml(&content)?,
-            _ => return Err(CloudError::ConfigFileNotFound(format!("Unsupported format: {}", path))),
+            _ => {
+                return Err(CloudError::ConfigFileNotFound(format!(
+                    "Unsupported format: {}",
+                    path
+                )));
+            }
         }
         Ok(())
     }
@@ -109,7 +129,8 @@ impl ConfigManager {
     }
 
     fn parse_toml(&mut self, content: &str) -> Result<()> {
-        let value: toml::Value = content.parse()
+        let value: toml::Value = content
+            .parse()
             .map_err(|e: toml::de::Error| CloudError::SerializationError(e.to_string()))?;
         let json = serde_json::to_value(value)
             .map_err(|e| CloudError::SerializationError(e.to_string()))?;
@@ -162,21 +183,29 @@ impl ConfigManager {
     }
 
     pub fn get_duration(&self, key: &str) -> Option<Duration> {
-        self.cache.get(key).and_then(|v| {
-            humantime::parse_duration(v).ok()
-        })
+        self.cache
+            .get(key)
+            .and_then(|v| humantime::parse_duration(v).ok())
     }
 
     pub fn require(&self, key: &str) -> Result<String> {
-        self.cache.get(key).cloned().ok_or(CloudError::ConfigMissing(key.into()))
+        self.cache
+            .get(key)
+            .cloned()
+            .ok_or(CloudError::ConfigMissing(key.into()))
     }
 
     pub fn require_int(&self, key: &str) -> Result<i64> {
-        self.require(key)?.parse().map_err(|_| CloudError::ConfigMissing(key.into()))
+        self.require(key)?
+            .parse()
+            .map_err(|_| CloudError::ConfigMissing(key.into()))
     }
 
     pub fn watch(&mut self, key: &str, callback: impl Fn(String) + Send + Sync + 'static) {
-        self.watchers.entry(key.into()).or_default().push(Box::new(callback));
+        self.watchers
+            .entry(key.into())
+            .or_default()
+            .push(Box::new(callback));
     }
 
     pub fn all(&self) -> &HashMap<String, String> {
@@ -197,8 +226,8 @@ pub trait Configurable: for<'de> Deserialize<'de> {
         for (k, v) in manager.all() {
             map.insert(k.clone(), serde_json::Value::String(v.clone()));
         }
-        let value = serde_json::to_value(map)
-            .map_err(|e| CloudError::SerializationError(e.to_string()))?;
+        let value =
+            serde_json::to_value(map).map_err(|e| CloudError::SerializationError(e.to_string()))?;
         Ok(serde_json::from_value(value)
             .map_err(|e| CloudError::SerializationError(e.to_string()))?)
     }
@@ -211,8 +240,8 @@ pub trait Configurable: for<'de> Deserialize<'de> {
                 map.insert(new_key, serde_json::Value::String(v.clone()));
             }
         }
-        let value = serde_json::to_value(map)
-            .map_err(|e| CloudError::SerializationError(e.to_string()))?;
+        let value =
+            serde_json::to_value(map).map_err(|e| CloudError::SerializationError(e.to_string()))?;
         Ok(serde_json::from_value(value)
             .map_err(|e| CloudError::SerializationError(e.to_string()))?)
     }

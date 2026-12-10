@@ -3,14 +3,14 @@
 //! Dedicated thread pool for CPU-bound blocking operations.
 //! Prevents blocking tasks from stalling async workers.
 
+use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, Condvar};
-use std::sync::atomic::{AtomicBool, AtomicUsize, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::thread::{self, JoinHandle as StdJoinHandle};
 use std::time::Duration;
-use std::collections::VecDeque;
 
 use crossbeam::channel::{self, Receiver, TryRecvError};
 use parking_lot::Mutex as ParkingMutex;
@@ -169,7 +169,8 @@ impl BlockingPool {
             } else {
                 // Wait for work
                 let mut guard = pool.mutex.lock().unwrap();
-                while pool.global_queue.lock().is_empty() && !pool.shutdown.load(Ordering::Relaxed) {
+                while pool.global_queue.lock().is_empty() && !pool.shutdown.load(Ordering::Relaxed)
+                {
                     guard = pool.condvar.wait(guard).unwrap();
                 }
             }
@@ -234,7 +235,9 @@ impl<T> BlockingFuture<T> {
 
 impl<T> Clone for BlockingFuture<T> {
     fn clone(&self) -> Self {
-        Self { inner: self.inner.clone() }
+        Self {
+            inner: self.inner.clone(),
+        }
     }
 }
 
@@ -272,8 +275,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     #[test]

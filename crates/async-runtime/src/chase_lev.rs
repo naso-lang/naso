@@ -3,8 +3,8 @@
 //! Based on "Dynamic Circular Work-Stealing Deque" by Chase and Lev (2005)
 //! Provides lock-free operations for the owner thread and contention-free stealing for thieves.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A task that can be stolen
 pub type TaskPtr = Arc<dyn std::any::Any + Send + Sync>;
@@ -87,7 +87,11 @@ impl<T: Send> ChaseLevDeque<T> {
             task
         } else if size == 0 {
             // This was the last element, need to CAS top to prevent races with steal
-            if self.top.compare_exchange(t, t.wrapping_add(1), Ordering::SeqCst, Ordering::Relaxed).is_ok() {
+            if self
+                .top
+                .compare_exchange(t, t.wrapping_add(1), Ordering::SeqCst, Ordering::Relaxed)
+                .is_ok()
+            {
                 task
             } else {
                 // Lost race with steal, restore bottom
@@ -116,7 +120,11 @@ impl<T: Send> ChaseLevDeque<T> {
         let task = self.buffer[t & self.mask].take();
 
         // Try to advance top
-        if self.top.compare_exchange(t, t.wrapping_add(1), Ordering::SeqCst, Ordering::Relaxed).is_ok() {
+        if self
+            .top
+            .compare_exchange(t, t.wrapping_add(1), Ordering::SeqCst, Ordering::Relaxed)
+            .is_ok()
+        {
             task
         } else {
             // Lost race, put task back if we took it
@@ -157,7 +165,10 @@ pub struct ShardedGlobalQueue<T: Send> {
 
 impl<T: Send> ShardedGlobalQueue<T> {
     pub fn new(num_shards: usize, shard_capacity: usize) -> Self {
-        assert!(num_shards.is_power_of_two(), "Number of shards must be power of 2");
+        assert!(
+            num_shards.is_power_of_two(),
+            "Number of shards must be power of 2"
+        );
         let mut shards = Vec::with_capacity(num_shards);
         for _ in 0..num_shards {
             shards.push(ChaseLevDeque::new(shard_capacity));
@@ -201,8 +212,8 @@ impl<T: Send> ShardedGlobalQueue<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::thread;
     use std::sync::Arc;
+    use std::thread;
     use std::time::Duration;
 
     #[test]

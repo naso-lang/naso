@@ -1,9 +1,9 @@
 //! State Vector Simulator Implementation
 
+use crate::Observable;
 use crate::circuit::{GateOperation, QuantumCircuit};
 use crate::execution::{ExecutionConfig, ExecutionResult, ExpectationValue};
 use crate::simulator::SimulationConfig;
-use crate::Observable;
 use anyhow::Result;
 use naso_gates::statevector::{Complex, Gate, StateVector};
 use rand::Rng;
@@ -28,7 +28,10 @@ impl StateVectorSimulator {
             Some(seed) => ChaCha8Rng::seed_from_u64(seed),
             None => ChaCha8Rng::from_entropy(),
         };
-        Self { config, rng: RefCell::new(rng) }
+        Self {
+            config,
+            rng: RefCell::new(rng),
+        }
     }
 
     /// Simulate a quantum circuit and return execution result
@@ -48,9 +51,9 @@ impl StateVectorSimulator {
 
     /// Apply a single gate operation to the state vector
     fn apply_gate(&self, state: &StateVector, op: &GateOperation) -> Result<StateVector> {
-        let naso_gate = op.to_naso_gate().ok_or_else(|| {
-            anyhow::anyhow!("Unsupported gate: {}", op.name)
-        })?;
+        let naso_gate = op
+            .to_naso_gate()
+            .ok_or_else(|| anyhow::anyhow!("Unsupported gate: {}", op.name))?;
 
         // Use Gate::apply which handles all gate types correctly
         let q = op.qubits.get(0).copied().unwrap_or(0);
@@ -60,7 +63,11 @@ impl StateVectorSimulator {
     }
 
     /// Build execution result from final state
-    fn build_result(&self, state: StateVector, circuit: &QuantumCircuit) -> Result<ExecutionResult> {
+    fn build_result(
+        &self,
+        state: StateVector,
+        circuit: &QuantumCircuit,
+    ) -> Result<ExecutionResult> {
         let mut counts = HashMap::new();
 
         if self.config.return_statevector {
@@ -111,7 +118,8 @@ impl StateVectorSimulator {
         // Apply readout error if noise model is present
         if let Some(noise) = &self.config.noise_model {
             if noise.readout_error > 0.0 {
-                counts = self.apply_readout_error(counts, circuit.num_qubits, noise.readout_error)?;
+                counts =
+                    self.apply_readout_error(counts, circuit.num_qubits, noise.readout_error)?;
             }
         }
 
@@ -142,7 +150,9 @@ impl StateVectorSimulator {
 
         // Sample
         let r: f64 = ((*self.rng.borrow_mut()).next_u64() as f64) / (u64::MAX as f64);
-        let idx = cumsum.binary_search_by(|&x| x.partial_cmp(&r).unwrap()).unwrap_or_else(|e| e);
+        let idx = cumsum
+            .binary_search_by(|&x| x.partial_cmp(&r).unwrap())
+            .unwrap_or_else(|e| e);
 
         // Convert to bitstring (little-endian)
         let mut bitstring = String::with_capacity(num_qubits);
@@ -165,7 +175,8 @@ impl StateVectorSimulator {
             for _ in 0..count {
                 let mut noisy_bits = bitstring.chars().collect::<Vec<_>>();
                 for bit in &mut noisy_bits {
-                    let rand_val: f64 = ((*self.rng.borrow_mut()).next_u64() as f64) / (u64::MAX as f64);
+                    let rand_val: f64 =
+                        ((*self.rng.borrow_mut()).next_u64() as f64) / (u64::MAX as f64);
                     if rand_val < readout_error {
                         *bit = if *bit == '0' { '1' } else { '0' };
                     }
@@ -305,7 +316,9 @@ impl StateVectorSimulator {
     /// Richardson extrapolation for ZNE
     fn richardson_extrapolation(&self, scales: &[f64], values: &[f64]) -> Result<f64> {
         if scales.len() != values.len() || scales.len() < 2 {
-            return Err(anyhow::anyhow!("Need at least 2 scale factors for Richardson extrapolation"));
+            return Err(anyhow::anyhow!(
+                "Need at least 2 scale factors for Richardson extrapolation"
+            ));
         }
 
         // Polynomial fit and evaluate at 0

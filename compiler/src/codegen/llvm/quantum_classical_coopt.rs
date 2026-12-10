@@ -6,13 +6,15 @@
 
 use crate::codegen::context::CodegenContext;
 use crate::codegen::error::{CodegenError, CodegenResult};
-use crate::codegen::llvm::polyhedral_auto_scheduler::{AutoSchedulerConfig, PolyhedralAutoScheduler, ScheduleTreeOptimizer};
+use crate::codegen::llvm::polyhedral_auto_scheduler::{
+    AutoSchedulerConfig, PolyhedralAutoScheduler, ScheduleTreeOptimizer,
+};
 use crate::codegen::qir::module_builder::QIRModuleBuilder;
-use crate::ir::schedule_tree::{ScheduleNode, ScheduleTree};
 use crate::ir::affine_domain::AffineDomain;
 use crate::ir::affine_map::AffineMap;
-use inkwell::values::BasicValueEnum;
+use crate::ir::schedule_tree::{ScheduleNode, ScheduleTree};
 use indexmap::IndexMap;
+use inkwell::values::BasicValueEnum;
 use std::collections::{HashMap, HashSet};
 
 /// Classical computation node with metadata for hoisting
@@ -289,7 +291,10 @@ impl QuantumClassicalCoOptimizer {
     }
 
     /// Hoist classical computations out of quantum loops
-    fn hoist_precomputations(&self, tree: UnifiedScheduleTree) -> CodegenResult<UnifiedScheduleTree> {
+    fn hoist_precomputations(
+        &self,
+        tree: UnifiedScheduleTree,
+    ) -> CodegenResult<UnifiedScheduleTree> {
         // 1. Collect all classical computations with their loop context
         let mut computations = Vec::new();
         self.collect_classical_computations(&tree.root, 0, &mut computations);
@@ -332,10 +337,16 @@ impl QuantumClassicalCoOptimizer {
                     node: sched_node.clone(),
                 });
             }
-            UnifiedScheduleNode::ClassicalLoop { bounds, body, quantum_invariant: _ } => {
+            UnifiedScheduleNode::ClassicalLoop {
+                bounds,
+                body,
+                quantum_invariant: _,
+            } => {
                 self.collect_classical_computations(body, loop_depth + 1, computations);
             }
-            UnifiedScheduleNode::QuantumLoop { classical_update, .. } => {
+            UnifiedScheduleNode::QuantumLoop {
+                classical_update, ..
+            } => {
                 if let Some(update) = classical_update {
                     self.collect_classical_computations(update, loop_depth + 1, computations);
                 }
@@ -348,7 +359,11 @@ impl QuantumClassicalCoOptimizer {
             UnifiedScheduleNode::Boundary(_, inner) => {
                 self.collect_classical_computations(inner, loop_depth, computations);
             }
-            UnifiedScheduleNode::Conditional { then_branch, else_branch, .. } => {
+            UnifiedScheduleNode::Conditional {
+                then_branch,
+                else_branch,
+                ..
+            } => {
                 self.collect_classical_computations(then_branch, loop_depth, computations);
                 if let Some(else_b) = else_branch {
                     self.collect_classical_computations(else_b, loop_depth, computations);
@@ -385,7 +400,11 @@ impl QuantumClassicalCoOptimizer {
     }
 
     /// Check if a computation is loop-invariant
-    fn is_loop_invariant(&self, comp: &ClassicalComputation, all_comps: &[ClassicalComputation]) -> bool {
+    fn is_loop_invariant(
+        &self,
+        comp: &ClassicalComputation,
+        all_comps: &[ClassicalComputation],
+    ) -> bool {
         // A computation is loop-invariant if:
         // 1. It's pure
         // 2. None of its reads are written by other computations in the same loop
@@ -413,7 +432,7 @@ impl QuantumClassicalCoOptimizer {
         // 1. Remove it from its current location
         // 2. Insert it before the loop
         // This is a simplified implementation that wraps the tree
-        
+
         if hoistable.is_empty() {
             return Ok(node);
         }
@@ -425,12 +444,18 @@ impl QuantumClassicalCoOptimizer {
             .collect();
 
         Ok(UnifiedScheduleNode::Sequence(
-            hoisted_nodes.into_iter().chain(std::iter::once(node)).collect()
+            hoisted_nodes
+                .into_iter()
+                .chain(std::iter::once(node))
+                .collect(),
         ))
     }
 
     /// Optimize quantum gate scheduling
-    fn optimize_quantum_scheduling(&self, tree: UnifiedScheduleTree) -> CodegenResult<UnifiedScheduleTree> {
+    fn optimize_quantum_scheduling(
+        &self,
+        tree: UnifiedScheduleTree,
+    ) -> CodegenResult<UnifiedScheduleTree> {
         // 1. Extract quantum operations from the tree
         let mut quantum_ops = Vec::new();
         self.extract_quantum_ops(&tree.root, &mut quantum_ops);
@@ -476,7 +501,9 @@ impl QuantumClassicalCoOptimizer {
             UnifiedScheduleNode::Quantum(op) => {
                 ops.push(op.clone());
             }
-            UnifiedScheduleNode::QuantumLoop { body, iterations, .. } => {
+            UnifiedScheduleNode::QuantumLoop {
+                body, iterations, ..
+            } => {
                 for _ in 0..*iterations {
                     for op in body {
                         ops.push(op.clone());
@@ -491,7 +518,11 @@ impl QuantumClassicalCoOptimizer {
             UnifiedScheduleNode::Boundary(_, inner) => {
                 self.extract_quantum_ops(inner, ops);
             }
-            UnifiedScheduleNode::Conditional { then_branch, else_branch, .. } => {
+            UnifiedScheduleNode::Conditional {
+                then_branch,
+                else_branch,
+                ..
+            } => {
                 self.extract_quantum_ops(then_branch, ops);
                 if let Some(else_b) = else_branch {
                     self.extract_quantum_ops(else_b, ops);
@@ -550,17 +581,15 @@ impl QuantumClassicalCoOptimizer {
     fn schedule_generic(&self, dag: &mut QuantumCircuitDAG) -> CodegenResult<()> {
         // Topological sort for ASAP scheduling
         let mut indegree: Vec<usize> = dag.nodes.iter().map(|n| n.predecessors.len()).collect();
-        let mut queue: Vec<usize> = (0..dag.nodes.len())
-            .filter(|&i| indegree[i] == 0)
-            .collect();
+        let mut queue: Vec<usize> = (0..dag.nodes.len()).filter(|&i| indegree[i] == 0).collect();
         let mut current_cycle = 0;
 
         while !queue.is_empty() {
             let mut next_queue = Vec::new();
-            
+
             for &node_idx in &queue {
                 dag.nodes[node_idx].scheduled_cycle = Some(current_cycle);
-                
+
                 for &succ in &dag.nodes[node_idx].successors {
                     indegree[succ] -= 1;
                     if indegree[succ] == 0 {
@@ -568,14 +597,16 @@ impl QuantumClassicalCoOptimizer {
                     }
                 }
             }
-            
+
             queue = next_queue;
             current_cycle += 1;
         }
 
         // Check for cycles
         if dag.nodes.iter().any(|n| n.scheduled_cycle.is_none()) {
-            return Err(CodegenError::InternalError("Quantum circuit has cycles".to_string()));
+            return Err(CodegenError::InternalError(
+                "Quantum circuit has cycles".to_string(),
+            ));
         }
 
         Ok(())
@@ -635,7 +666,10 @@ impl QuantumClassicalCoOptimizer {
                 } else {
                     // Parallel quantum ops in same cycle
                     sequence.push(UnifiedScheduleNode::Sequence(
-                        ops.iter().cloned().map(UnifiedScheduleNode::Quantum).collect()
+                        ops.iter()
+                            .cloned()
+                            .map(UnifiedScheduleNode::Quantum)
+                            .collect(),
                     ));
                 }
             }
@@ -652,12 +686,14 @@ impl QuantumClassicalCoOptimizer {
         scheduled_iter: &mut std::vec::IntoIter<UnifiedScheduleNode>,
     ) -> CodegenResult<UnifiedScheduleNode> {
         match node {
-            UnifiedScheduleNode::Quantum(_) => {
-                scheduled_iter.next().ok_or_else(|| {
-                    CodegenError::InternalError("Not enough scheduled quantum ops".to_string())
-                })
-            }
-            UnifiedScheduleNode::QuantumLoop { iterations, body, classical_update } => {
+            UnifiedScheduleNode::Quantum(_) => scheduled_iter.next().ok_or_else(|| {
+                CodegenError::InternalError("Not enough scheduled quantum ops".to_string())
+            }),
+            UnifiedScheduleNode::QuantumLoop {
+                iterations,
+                body,
+                classical_update,
+            } => {
                 // Rebuild quantum loop with scheduled body
                 let mut new_body = Vec::new();
                 for _ in 0..iterations {
@@ -669,9 +705,16 @@ impl QuantumClassicalCoOptimizer {
                 }
                 Ok(UnifiedScheduleNode::QuantumLoop {
                     iterations,
-                    body: new_body.into_iter().filter_map(|n| {
-                        if let UnifiedScheduleNode::Quantum(op) = n { Some(op) } else { None }
-                    }).collect(),
+                    body: new_body
+                        .into_iter()
+                        .filter_map(|n| {
+                            if let UnifiedScheduleNode::Quantum(op) = n {
+                                Some(op)
+                            } else {
+                                None
+                            }
+                        })
+                        .collect(),
                     classical_update,
                 })
             }
@@ -682,15 +725,19 @@ impl QuantumClassicalCoOptimizer {
                 }
                 Ok(UnifiedScheduleNode::Sequence(new_nodes))
             }
-            UnifiedScheduleNode::Boundary(boundary, inner) => {
-                Ok(UnifiedScheduleNode::Boundary(
-                    boundary,
-                    Box::new(self.replace_quantum_in_tree(*inner, scheduled_iter)?),
-                ))
-            }
-            UnifiedScheduleNode::Conditional { condition, then_branch, else_branch } => {
+            UnifiedScheduleNode::Boundary(boundary, inner) => Ok(UnifiedScheduleNode::Boundary(
+                boundary,
+                Box::new(self.replace_quantum_in_tree(*inner, scheduled_iter)?),
+            )),
+            UnifiedScheduleNode::Conditional {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
                 let new_then = self.replace_quantum_in_tree(*then_branch, scheduled_iter)?;
-                let new_else = else_branch.map(|b| self.replace_quantum_in_tree(*b, scheduled_iter)).transpose()?;
+                let new_else = else_branch
+                    .map(|b| self.replace_quantum_in_tree(*b, scheduled_iter))
+                    .transpose()?;
                 Ok(UnifiedScheduleNode::Conditional {
                     condition,
                     then_branch: Box::new(new_then),
@@ -703,12 +750,17 @@ impl QuantumClassicalCoOptimizer {
                     quantum: Box::new(self.replace_quantum_in_tree(*quantum, scheduled_iter)?),
                 })
             }
-            UnifiedScheduleNode::Classical(_) | UnifiedScheduleNode::ClassicalLoop { .. } => Ok(node),
+            UnifiedScheduleNode::Classical(_) | UnifiedScheduleNode::ClassicalLoop { .. } => {
+                Ok(node)
+            }
         }
     }
 
     /// Fuse classical loops with quantum operations
-    fn fuse_classical_quantum_loops(&self, tree: UnifiedScheduleTree) -> CodegenResult<UnifiedScheduleTree> {
+    fn fuse_classical_quantum_loops(
+        &self,
+        tree: UnifiedScheduleTree,
+    ) -> CodegenResult<UnifiedScheduleTree> {
         // 1. Find classical loops that prepare quantum state
         let mut prep_loops = Vec::new();
         let mut quantum_loops = Vec::new();
@@ -731,16 +783,28 @@ impl QuantumClassicalCoOptimizer {
         quantum_loops: &mut Vec<(usize, UnifiedScheduleNode)>,
     ) {
         match node {
-            UnifiedScheduleNode::ClassicalLoop { body, quantum_invariant: true, .. } => {
+            UnifiedScheduleNode::ClassicalLoop {
+                body,
+                quantum_invariant: true,
+                ..
+            } => {
                 // Classical loop that's quantum-invariant (prepares state)
                 prep_loops.push((0, node.clone()));
                 self.find_fusible_loops(body, prep_loops, quantum_loops);
             }
-            UnifiedScheduleNode::QuantumLoop { body, classical_update, .. } => {
+            UnifiedScheduleNode::QuantumLoop {
+                body,
+                classical_update,
+                ..
+            } => {
                 // Quantum loop with classical update (processes results)
                 quantum_loops.push((0, node.clone()));
                 for op in body {
-                    self.find_fusible_loops(&UnifiedScheduleNode::Quantum(op.clone()), prep_loops, quantum_loops);
+                    self.find_fusible_loops(
+                        &UnifiedScheduleNode::Quantum(op.clone()),
+                        prep_loops,
+                        quantum_loops,
+                    );
                 }
                 if let Some(update) = classical_update {
                     self.find_fusible_loops(update, prep_loops, quantum_loops);
@@ -754,7 +818,11 @@ impl QuantumClassicalCoOptimizer {
             UnifiedScheduleNode::Boundary(_, inner) => {
                 self.find_fusible_loops(inner, prep_loops, quantum_loops);
             }
-            UnifiedScheduleNode::Conditional { then_branch, else_branch, .. } => {
+            UnifiedScheduleNode::Conditional {
+                then_branch,
+                else_branch,
+                ..
+            } => {
                 self.find_fusible_loops(then_branch, prep_loops, quantum_loops);
                 if let Some(else_b) = else_branch {
                     self.find_fusible_loops(else_b, prep_loops, quantum_loops);
@@ -782,8 +850,19 @@ impl QuantumClassicalCoOptimizer {
                 // Look for ClassicalLoop followed by QuantumLoop pattern
                 let mut i = 0;
                 while i + 1 < nodes.len() {
-                    if let (UnifiedScheduleNode::ClassicalLoop { bounds: b1, body: body1, quantum_invariant: true }, 
-                          UnifiedScheduleNode::QuantumLoop { iterations: iter2, body: body2, classical_update }) = (&nodes[i], &nodes[i + 1]) {
+                    if let (
+                        UnifiedScheduleNode::ClassicalLoop {
+                            bounds: b1,
+                            body: body1,
+                            quantum_invariant: true,
+                        },
+                        UnifiedScheduleNode::QuantumLoop {
+                            iterations: iter2,
+                            body: body2,
+                            classical_update,
+                        },
+                    ) = (&nodes[i], &nodes[i + 1])
+                    {
                         // Check if iteration counts match (simplified)
                         if self.bounds_match_iterations(b1, *iter2) {
                             // Fuse into hybrid loop - extract classical body
@@ -795,9 +874,18 @@ impl QuantumClassicalCoOptimizer {
                                 // Classical prep inside
                                 UnifiedScheduleNode::Classical(classical_body),
                                 // Quantum body
-                                UnifiedScheduleNode::Sequence(body2.iter().cloned().map(UnifiedScheduleNode::Quantum).collect()),
+                                UnifiedScheduleNode::Sequence(
+                                    body2
+                                        .iter()
+                                        .cloned()
+                                        .map(UnifiedScheduleNode::Quantum)
+                                        .collect(),
+                                ),
                                 // Classical update if present
-                                classical_update.as_ref().map(|u| *u.clone()).unwrap_or(UnifiedScheduleNode::Sequence(vec![])),
+                                classical_update
+                                    .as_ref()
+                                    .map(|u| *u.clone())
+                                    .unwrap_or(UnifiedScheduleNode::Sequence(vec![])),
                             ]);
                             nodes.splice(i..=i + 1, std::iter::once(fused));
                             continue;
@@ -812,15 +900,19 @@ impl QuantumClassicalCoOptimizer {
                 }
                 Ok(UnifiedScheduleNode::Sequence(new_nodes))
             }
-            UnifiedScheduleNode::Boundary(boundary, inner) => {
-                Ok(UnifiedScheduleNode::Boundary(
-                    boundary,
-                    Box::new(self.fuse_loop_pairs(*inner, prep_loops, quantum_loops)?),
-                ))
-            }
-            UnifiedScheduleNode::Conditional { condition, then_branch, else_branch } => {
+            UnifiedScheduleNode::Boundary(boundary, inner) => Ok(UnifiedScheduleNode::Boundary(
+                boundary,
+                Box::new(self.fuse_loop_pairs(*inner, prep_loops, quantum_loops)?),
+            )),
+            UnifiedScheduleNode::Conditional {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
                 let new_then = self.fuse_loop_pairs(*then_branch, prep_loops, quantum_loops)?;
-                let new_else = else_branch.map(|b| self.fuse_loop_pairs(*b, prep_loops, quantum_loops)).transpose()?;
+                let new_else = else_branch
+                    .map(|b| self.fuse_loop_pairs(*b, prep_loops, quantum_loops))
+                    .transpose()?;
                 Ok(UnifiedScheduleNode::Conditional {
                     condition,
                     then_branch: Box::new(new_then),
@@ -829,19 +921,31 @@ impl QuantumClassicalCoOptimizer {
             }
             UnifiedScheduleNode::HybridParallel { classical, quantum } => {
                 Ok(UnifiedScheduleNode::HybridParallel {
-                    classical: Box::new(self.fuse_loop_pairs(*classical, prep_loops, quantum_loops)?),
+                    classical: Box::new(self.fuse_loop_pairs(
+                        *classical,
+                        prep_loops,
+                        quantum_loops,
+                    )?),
                     quantum: Box::new(self.fuse_loop_pairs(*quantum, prep_loops, quantum_loops)?),
                 })
             }
-            UnifiedScheduleNode::ClassicalLoop { bounds, body, quantum_invariant } => {
-                Ok(UnifiedScheduleNode::ClassicalLoop {
-                    bounds,
-                    body: Box::new(self.fuse_loop_pairs(*body, prep_loops, quantum_loops)?),
-                    quantum_invariant,
-                })
-            }
-            UnifiedScheduleNode::QuantumLoop { iterations, body, classical_update } => {
-                let new_classical_update = classical_update.map(|u| self.fuse_loop_pairs(*u, prep_loops, quantum_loops)).transpose()?;
+            UnifiedScheduleNode::ClassicalLoop {
+                bounds,
+                body,
+                quantum_invariant,
+            } => Ok(UnifiedScheduleNode::ClassicalLoop {
+                bounds,
+                body: Box::new(self.fuse_loop_pairs(*body, prep_loops, quantum_loops)?),
+                quantum_invariant,
+            }),
+            UnifiedScheduleNode::QuantumLoop {
+                iterations,
+                body,
+                classical_update,
+            } => {
+                let new_classical_update = classical_update
+                    .map(|u| self.fuse_loop_pairs(*u, prep_loops, quantum_loops))
+                    .transpose()?;
                 Ok(UnifiedScheduleNode::QuantumLoop {
                     iterations,
                     body,
@@ -856,14 +960,19 @@ impl QuantumClassicalCoOptimizer {
     fn bounds_match_iterations(&self, bounds: &AffineDomain, iterations: usize) -> bool {
         // Simplified: check if domain has a single iterator dimension with known size
         // In real implementation: full affine analysis
-        bounds.n_iter == 1 && bounds.constraints.iter().any(|c| {
-            // Look for constraint like i < N or i <= N-1
-            c.coefficients.len() == bounds.dims
-        }) && iterations > 0
+        bounds.n_iter == 1
+            && bounds.constraints.iter().any(|c| {
+                // Look for constraint like i < N or i <= N-1
+                c.coefficients.len() == bounds.dims
+            })
+            && iterations > 0
     }
 
     /// Optimize feedforward (quantum -> classical -> quantum)
-    fn optimize_feedforward(&self, tree: UnifiedScheduleTree) -> CodegenResult<UnifiedScheduleTree> {
+    fn optimize_feedforward(
+        &self,
+        tree: UnifiedScheduleTree,
+    ) -> CodegenResult<UnifiedScheduleTree> {
         // 1. Identify feedforward patterns: Measure -> Classical -> Conditional Quantum
         let patterns = self.find_feedforward_patterns(&tree.root);
 
@@ -892,8 +1001,12 @@ impl QuantumClassicalCoOptimizer {
             UnifiedScheduleNode::Sequence(nodes) => {
                 // Look for: Quantum(measure) -> Classical -> Conditional(Quantum)
                 for i in 0..nodes.len().saturating_sub(2) {
-                    if let (UnifiedScheduleNode::Quantum(q1), UnifiedScheduleNode::Classical(_c), UnifiedScheduleNode::Conditional { then_branch, .. }) = 
-                        (&nodes[i], &nodes[i + 1], &nodes[i + 2]) {
+                    if let (
+                        UnifiedScheduleNode::Quantum(q1),
+                        UnifiedScheduleNode::Classical(_c),
+                        UnifiedScheduleNode::Conditional { then_branch, .. },
+                    ) = (&nodes[i], &nodes[i + 1], &nodes[i + 2])
+                    {
                         if self.is_measurement(q1) {
                             patterns.push(FeedforwardPattern {
                                 measure_op: q1.clone(),
@@ -911,7 +1024,11 @@ impl QuantumClassicalCoOptimizer {
             UnifiedScheduleNode::Boundary(_, inner) => {
                 self.find_feedforward_recursive(inner, patterns);
             }
-            UnifiedScheduleNode::Conditional { then_branch, else_branch, .. } => {
+            UnifiedScheduleNode::Conditional {
+                then_branch,
+                else_branch,
+                ..
+            } => {
                 self.find_feedforward_recursive(then_branch, patterns);
                 if let Some(else_b) = else_branch {
                     self.find_feedforward_recursive(else_b, patterns);
@@ -921,7 +1038,9 @@ impl QuantumClassicalCoOptimizer {
                 self.find_feedforward_recursive(classical, patterns);
                 self.find_feedforward_recursive(quantum, patterns);
             }
-            UnifiedScheduleNode::QuantumLoop { classical_update, .. } => {
+            UnifiedScheduleNode::QuantumLoop {
+                classical_update, ..
+            } => {
                 if let Some(update) = classical_update {
                     self.find_feedforward_recursive(update, patterns);
                 }
@@ -931,13 +1050,19 @@ impl QuantumClassicalCoOptimizer {
     }
 
     fn is_measurement(&self, op: &QuantumOp) -> bool {
-        matches!(op.name.to_lowercase().as_str(), "measure" | "mz" | "mx" | "my")
+        matches!(
+            op.name.to_lowercase().as_str(),
+            "measure" | "mz" | "mx" | "my"
+        )
     }
 
     fn estimate_classical_latency(&self, node: &UnifiedScheduleNode) -> usize {
         match node {
             UnifiedScheduleNode::Classical(sched) => self.estimate_cycles(sched),
-            UnifiedScheduleNode::Sequence(nodes) => nodes.iter().map(|n| self.estimate_classical_latency(n)).sum(),
+            UnifiedScheduleNode::Sequence(nodes) => nodes
+                .iter()
+                .map(|n| self.estimate_classical_latency(n))
+                .sum(),
             _ => 1000, // conservative estimate
         }
     }
@@ -952,22 +1077,23 @@ impl QuantumClassicalCoOptimizer {
         // 1. Move classical computation earlier (pre-compute)
         // 2. Use hardware fast feedforward paths
         // 3. Pipeline: start classical processing while quantum is still executing
-        
+
         // This is a placeholder that marks patterns for the codegen phase
         // Real implementation would restructure the schedule
         Ok(node)
     }
 
     /// Error-aware scheduling
-    fn error_aware_scheduling(&self, tree: UnifiedScheduleTree) -> CodegenResult<UnifiedScheduleTree> {
+    fn error_aware_scheduling(
+        &self,
+        tree: UnifiedScheduleTree,
+    ) -> CodegenResult<UnifiedScheduleTree> {
         // 1. Collect quantum operations with error rates
         let mut ops_with_errors = Vec::new();
         self.collect_quantum_with_errors(&tree.root, &mut ops_with_errors);
 
         // 2. Sort by error rate (highest error first for early scheduling)
-        ops_with_errors.sort_by(|a, b| {
-            b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)
-        });
+        ops_with_errors.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
 
         // 3. Apply zero-noise extrapolation (ZNE) schedule points
         // 4. Insert dynamical decoupling for idle qubits
@@ -988,7 +1114,9 @@ impl QuantumClassicalCoOptimizer {
                 let error = op.error_rate.unwrap_or(0.001); // default 0.1%
                 ops.push((op.clone(), error));
             }
-            UnifiedScheduleNode::QuantumLoop { body, iterations, .. } => {
+            UnifiedScheduleNode::QuantumLoop {
+                body, iterations, ..
+            } => {
                 for _ in 0..*iterations {
                     for op in body {
                         let error = op.error_rate.unwrap_or(0.001);
@@ -1004,7 +1132,11 @@ impl QuantumClassicalCoOptimizer {
             UnifiedScheduleNode::Boundary(_, inner) => {
                 self.collect_quantum_with_errors(inner, ops);
             }
-            UnifiedScheduleNode::Conditional { then_branch, else_branch, .. } => {
+            UnifiedScheduleNode::Conditional {
+                then_branch,
+                else_branch,
+                ..
+            } => {
                 self.collect_quantum_with_errors(then_branch, ops);
                 if let Some(else_b) = else_branch {
                     self.collect_quantum_with_errors(else_b, ops);
@@ -1018,7 +1150,11 @@ impl QuantumClassicalCoOptimizer {
     }
 
     /// Lower to QIR + LLVM IR
-    pub fn lower_to_ir(&self, tree: &UnifiedScheduleTree, context: &CodegenContext) -> CodegenResult<(String, String)> {
+    pub fn lower_to_ir(
+        &self,
+        tree: &UnifiedScheduleTree,
+        context: &CodegenContext,
+    ) -> CodegenResult<(String, String)> {
         // Generate QIR for quantum parts
         let qir = self.lower_quantum_to_qir(tree, context)?;
         // Generate LLVM IR for classical parts
@@ -1027,13 +1163,21 @@ impl QuantumClassicalCoOptimizer {
     }
 
     /// Generate QIR for quantum parts using the real QIR module builder
-    pub fn lower_quantum_to_qir(&self, tree: &UnifiedScheduleTree, context: &CodegenContext) -> CodegenResult<String> {
+    pub fn lower_quantum_to_qir(
+        &self,
+        tree: &UnifiedScheduleTree,
+        context: &CodegenContext,
+    ) -> CodegenResult<String> {
         let mut qir_builder = QIRModuleBuilder::new(context)?;
         self.emit_quantum_node(&tree.root, &mut qir_builder)?;
         Ok(qir_builder.module_to_string())
     }
 
-    fn emit_quantum_node(&self, node: &UnifiedScheduleNode, builder: &mut QIRModuleBuilder) -> CodegenResult<()> {
+    fn emit_quantum_node(
+        &self,
+        node: &UnifiedScheduleNode,
+        builder: &mut QIRModuleBuilder,
+    ) -> CodegenResult<()> {
         match node {
             UnifiedScheduleNode::Quantum(op) => {
                 self.emit_quantum_op(op, builder)?;
@@ -1043,7 +1187,9 @@ impl QuantumClassicalCoOptimizer {
                     self.emit_quantum_node(n, builder)?;
                 }
             }
-            UnifiedScheduleNode::QuantumLoop { iterations, body, .. } => {
+            UnifiedScheduleNode::QuantumLoop {
+                iterations, body, ..
+            } => {
                 for _ in 0..*iterations {
                     for op in body {
                         self.emit_quantum_op(op, builder)?;
@@ -1061,24 +1207,31 @@ impl QuantumClassicalCoOptimizer {
     fn emit_quantum_op(&self, op: &QuantumOp, builder: &mut QIRModuleBuilder) -> CodegenResult<()> {
         // Map the operation name to a QIR intrinsic
         let intrinsic_name = self.qir_intrinsic_for(op.name.as_str()).ok_or_else(|| {
-            CodegenError::QirError(format!("no QIR intrinsic for quantum operation `{}`", op.name))
+            CodegenError::QirError(format!(
+                "no QIR intrinsic for quantum operation `{}`",
+                op.name
+            ))
         })?;
-        
+
         // Prepare arguments: classical params first, then qubits
         let mut arg_values: Vec<inkwell::values::BasicValueEnum> = Vec::new();
-        
+
         // Add classical parameters
         for param in &op.classical_params {
             let val = match &param.value {
-                ClassicalValue::Int(i) => {
-                    builder.llvm_context().i64_type().const_int(*i as u64, true).into()
-                }
+                ClassicalValue::Int(i) => builder
+                    .llvm_context()
+                    .i64_type()
+                    .const_int(*i as u64, true)
+                    .into(),
                 ClassicalValue::Float(f) => {
                     builder.llvm_context().f64_type().const_float(*f).into()
                 }
-                ClassicalValue::Bool(b) => {
-                    builder.llvm_context().bool_type().const_int(*b as u64, false).into()
-                }
+                ClassicalValue::Bool(b) => builder
+                    .llvm_context()
+                    .bool_type()
+                    .const_int(*b as u64, false)
+                    .into(),
                 ClassicalValue::Array(_arr) => {
                     // For arrays, we'd need to create an aggregate - for now skip
                     continue;
@@ -1090,7 +1243,7 @@ impl QuantumClassicalCoOptimizer {
             };
             arg_values.push(val);
         }
-        
+
         // Add qubit references
         // In QIR, qubits are represented as pointers (i8* in address space 0)
         let qubit_type = builder.qubit_type();
@@ -1099,7 +1252,7 @@ impl QuantumClassicalCoOptimizer {
             // In a real implementation, this would reference actual qubit allocations
             arg_values.push(qubit_type.const_null().into());
         }
-        
+
         // Call the intrinsic
         let _ = builder.call_intrinsic(&intrinsic_name, &arg_values, &op.name)?;
         Ok(())

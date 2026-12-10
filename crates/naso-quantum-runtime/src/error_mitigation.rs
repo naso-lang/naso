@@ -18,10 +18,10 @@ use std::collections::HashMap;
 pub trait ErrorMitigation: Send + Sync {
     /// Apply mitigation to a circuit
     fn mitigate(&self, circuit: &QuantumCircuit) -> Vec<QuantumCircuit>;
-    
+
     /// Process raw results to get mitigated result
     fn process_results(&self, results: &[ExecutionResult]) -> ExecutionResult;
-    
+
     /// Name of the mitigation technique
     fn name(&self) -> &'static str;
 }
@@ -87,7 +87,8 @@ impl ZNEMitigation {
 
 impl ErrorMitigation for ZNEMitigation {
     fn mitigate(&self, circuit: &QuantumCircuit) -> Vec<QuantumCircuit> {
-        self.config.scale_factors
+        self.config
+            .scale_factors
             .iter()
             .map(|&factor| self.fold_circuit(circuit, factor))
             .collect()
@@ -97,7 +98,7 @@ impl ErrorMitigation for ZNEMitigation {
         // Simple Richardson extrapolation for expectation values
         // In practice, would use the actual observable values
         let mut mitigated = ExecutionResult::new();
-        
+
         if results.is_empty() {
             return mitigated;
         }
@@ -105,9 +106,14 @@ impl ErrorMitigation for ZNEMitigation {
         // For now, return the first result (no extrapolation implemented fully)
         // Full implementation would fit polynomial and extrapolate to zero noise
         mitigated = results[0].clone();
-        mitigated.metadata.insert("zne_applied".to_string(), serde_json::json!(true));
-        mitigated.metadata.insert("scale_factors".to_string(), serde_json::json!(self.config.scale_factors));
-        
+        mitigated
+            .metadata
+            .insert("zne_applied".to_string(), serde_json::json!(true));
+        mitigated.metadata.insert(
+            "scale_factors".to_string(),
+            serde_json::json!(self.config.scale_factors),
+        );
+
         mitigated
     }
 
@@ -158,15 +164,17 @@ impl ErrorMitigation for PECMitigation {
 
     fn process_results(&self, results: &[ExecutionResult]) -> ExecutionResult {
         let mut mitigated = ExecutionResult::new();
-        
+
         if results.is_empty() {
             return mitigated;
         }
 
         // PEC reweighting would happen here
         mitigated = results[0].clone();
-        mitigated.metadata.insert("pec_applied".to_string(), serde_json::json!(true));
-        
+        mitigated
+            .metadata
+            .insert("pec_applied".to_string(), serde_json::json!(true));
+
         mitigated
     }
 
@@ -232,15 +240,20 @@ impl ErrorMitigation for DDMitigation {
 
     fn process_results(&self, results: &[ExecutionResult]) -> ExecutionResult {
         let mut mitigated = ExecutionResult::new();
-        
+
         if results.is_empty() {
             return mitigated;
         }
 
         mitigated = results[0].clone();
-        mitigated.metadata.insert("dd_applied".to_string(), serde_json::json!(true));
-        mitigated.metadata.insert("sequence".to_string(), serde_json::json!(format!("{:?}", self.config.sequence)));
-        
+        mitigated
+            .metadata
+            .insert("dd_applied".to_string(), serde_json::json!(true));
+        mitigated.metadata.insert(
+            "sequence".to_string(),
+            serde_json::json!(format!("{:?}", self.config.sequence)),
+        );
+
         mitigated
     }
 
@@ -264,7 +277,11 @@ impl MeasurementErrorMitigation {
     }
 
     /// Build calibration matrix by measuring all basis states
-    pub fn calibrate<B: QuantumBackend>(&mut self, backend: &B, config: &ExecutionConfig) -> Result<()> {
+    pub fn calibrate<B: QuantumBackend>(
+        &mut self,
+        backend: &B,
+        config: &ExecutionConfig,
+    ) -> Result<()> {
         // In practice, would submit 2^n calibration circuits
         // and measure the confusion matrix
         // Simplified: identity matrix
@@ -291,7 +308,7 @@ impl ErrorMitigation for MeasurementErrorMitigation {
 
     fn process_results(&self, results: &[ExecutionResult]) -> ExecutionResult {
         let mut mitigated = ExecutionResult::new();
-        
+
         if results.is_empty() {
             return mitigated;
         }
@@ -301,8 +318,10 @@ impl ErrorMitigation for MeasurementErrorMitigation {
             // Apply matrix inversion to counts
             mitigated.counts = self.apply(&results[0].counts);
         }
-        mitigated.metadata.insert("mem_applied".to_string(), serde_json::json!(true));
-        
+        mitigated
+            .metadata
+            .insert("mem_applied".to_string(), serde_json::json!(true));
+
         mitigated
     }
 
@@ -318,7 +337,9 @@ pub struct CompositeMitigation {
 
 impl CompositeMitigation {
     pub fn new() -> Self {
-        Self { mitigations: vec![] }
+        Self {
+            mitigations: vec![],
+        }
     }
 
     pub fn add(mut self, mitigation: Box<dyn ErrorMitigation>) -> Self {

@@ -47,7 +47,7 @@ fn test_multiple_accept_loops() {
 
 #[test]
 fn test_poll_based_completion_tracking() {
-    use mio::{Poll, Events, Interest, Token, Registry};
+    use mio::{Events, Interest, Poll, Registry, Token};
     use std::os::unix::io::AsRawFd;
 
     let mut poll = Poll::new().unwrap();
@@ -60,13 +60,17 @@ fn test_poll_based_completion_tracking() {
     let token = Token(1);
     let mut source = mio::net::TcpListener::from_std(listener);
 
-    poll.registry().register(&mut source, token, Interest::READABLE).unwrap();
+    poll.registry()
+        .register(&mut source, token, Interest::READABLE)
+        .unwrap();
 
     // Simulate a client connection
     let _client = TcpStream::connect(addr).unwrap();
 
     // Poll for the accept event
-    let count = poll.poll(&mut events, Some(Duration::from_millis(100))).unwrap();
+    let count = poll
+        .poll(&mut events, Some(Duration::from_millis(100)))
+        .unwrap();
     // Poll returns usize, just verify it doesn't panic
     let _ = count;
 
@@ -85,7 +89,7 @@ fn test_poll_based_completion_tracking() {
 
 #[test]
 fn test_async_read_write_simulation() {
-    use mio::{Poll, Events, Interest, Token};
+    use mio::{Events, Interest, Poll, Token};
 
     let mut poll = Poll::new().unwrap();
     let mut events = Events::with_capacity(1024);
@@ -97,7 +101,9 @@ fn test_async_read_write_simulation() {
     let token = Token(1);
     let mut source = mio::net::TcpListener::from_std(listener);
 
-    poll.registry().register(&mut source, token, Interest::READABLE).unwrap();
+    poll.registry()
+        .register(&mut source, token, Interest::READABLE)
+        .unwrap();
 
     // Connect client
     let mut client = TcpStream::connect(addr).unwrap();
@@ -105,7 +111,9 @@ fn test_async_read_write_simulation() {
     client.write_all(request).unwrap();
 
     // Poll for accept
-    let _ = poll.poll(&mut events, Some(Duration::from_millis(200))).unwrap();
+    let _ = poll
+        .poll(&mut events, Some(Duration::from_millis(200)))
+        .unwrap();
 
     // Verify the poll mechanism works - we can register and poll
     assert!(true, "Async read/write setup completed");
@@ -113,7 +121,7 @@ fn test_async_read_write_simulation() {
 
 #[test]
 fn test_multiple_poll_operations() {
-    use mio::{Poll, Events, Interest, Token};
+    use mio::{Events, Interest, Poll, Token};
 
     let mut poll = Poll::new().unwrap();
     let mut events = Events::with_capacity(1024);
@@ -125,11 +133,14 @@ fn test_multiple_poll_operations() {
     let token = Token(1);
     let mut source = mio::net::TcpListener::from_std(listener);
 
-    poll.registry().register(&mut source, token, Interest::READABLE).unwrap();
+    poll.registry()
+        .register(&mut source, token, Interest::READABLE)
+        .unwrap();
 
     // Poll multiple times
     for _ in 0..5 {
-        poll.poll(&mut events, Some(Duration::from_millis(10))).unwrap();
+        poll.poll(&mut events, Some(Duration::from_millis(10)))
+            .unwrap();
     }
 
     assert!(true);

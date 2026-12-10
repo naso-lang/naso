@@ -81,7 +81,8 @@ impl RemoteCacheClient {
     /// Store an artifact in the remote cache
     pub async fn put(&self, artifact: &BuildArtifact) -> CodegenResult<()> {
         let url = format!("{}/cache/{}", self.endpoint, artifact.hash);
-        let response = self.client
+        let response = self
+            .client
             .put(&url)
             .json(artifact)
             .send()
@@ -100,7 +101,8 @@ impl RemoteCacheClient {
     /// Retrieve an artifact from the remote cache
     pub async fn get(&self, hash: &str) -> CodegenResult<Option<BuildArtifact>> {
         let url = format!("{}/cache/{}", self.endpoint, hash);
-        let response = self.client
+        let response = self
+            .client
             .get(&url)
             .send()
             .await
@@ -128,7 +130,8 @@ impl RemoteCacheClient {
     /// Check if artifact exists in cache
     pub async fn has(&self, hash: &str) -> CodegenResult<bool> {
         let url = format!("{}/cache/{}", self.endpoint, hash);
-        let response = self.client
+        let response = self
+            .client
             .head(&url)
             .send()
             .await
@@ -146,8 +149,7 @@ pub struct LocalCache {
 
 impl LocalCache {
     pub fn new(cache_dir: PathBuf) -> CodegenResult<Self> {
-        std::fs::create_dir_all(&cache_dir)
-            .map_err(|e| CodegenError::IoError(e.to_string()))?;
+        std::fs::create_dir_all(&cache_dir).map_err(|e| CodegenError::IoError(e.to_string()))?;
 
         Ok(Self {
             cache_dir,
@@ -161,10 +163,12 @@ impl LocalCache {
         let data = serde_json::to_vec(artifact)
             .map_err(|e| CodegenError::SerializationError(e.to_string()))?;
 
-        std::fs::write(&path, data)
-            .map_err(|e| CodegenError::IoError(e.to_string()))?;
+        std::fs::write(&path, data).map_err(|e| CodegenError::IoError(e.to_string()))?;
 
-        self.index.write().await.insert(artifact.hash.clone(), artifact.clone());
+        self.index
+            .write()
+            .await
+            .insert(artifact.hash.clone(), artifact.clone());
         Ok(())
     }
 
@@ -178,11 +182,13 @@ impl LocalCache {
         // Check disk
         let path = self.cache_dir.join(hash);
         if path.exists() {
-            let data = std::fs::read(&path)
-                .map_err(|e| CodegenError::IoError(e.to_string()))?;
+            let data = std::fs::read(&path).map_err(|e| CodegenError::IoError(e.to_string()))?;
             let artifact: BuildArtifact = serde_json::from_slice(&data)
                 .map_err(|e| CodegenError::SerializationError(e.to_string()))?;
-            self.index.write().await.insert(hash.to_string(), artifact.clone());
+            self.index
+                .write()
+                .await
+                .insert(hash.to_string(), artifact.clone());
             return Ok(Some(artifact));
         }
 
@@ -324,7 +330,10 @@ impl BuildFarmClient {
             }
         }
 
-        self.completed_jobs.lock().await.insert(job.job_id, result.clone());
+        self.completed_jobs
+            .lock()
+            .await
+            .insert(job.job_id, result.clone());
         Ok(result)
     }
 
@@ -392,15 +401,14 @@ impl DistributedBuildOrchestrator {
         for job in &self.jobs {
             let client = self.client.clone();
             let job = job.clone();
-            let handle = tokio::spawn(async move {
-                client.submit_job(job).await
-            });
+            let handle = tokio::spawn(async move { client.submit_job(job).await });
             handles.push(handle);
         }
 
         let mut results = Vec::new();
         for handle in handles {
-            let result = handle.await
+            let result = handle
+                .await
                 .map_err(|e| CodegenError::NetworkError(e.to_string()))??;
             results.push(result);
         }
@@ -436,7 +444,10 @@ pub async fn emit_distributed(
     let mut output = String::new();
     for result in results {
         if let Some(artifact) = result.artifact {
-            output.push_str(&format!("// Job: {} (worker: {})\n", result.job_id, result.worker_id));
+            output.push_str(&format!(
+                "// Job: {} (worker: {})\n",
+                result.job_id, result.worker_id
+            ));
             output.push_str(&String::from_utf8_lossy(&artifact.data));
             output.push('\n');
         }
@@ -448,7 +459,7 @@ pub async fn emit_distributed(
 /// ===========================================================================
 /// 22.4 Dynamic Scheduler: Work-Stealing Build Graph
 /// ===========================================================================
-/// 
+///
 /// Optimal parallelism across heterogeneous workers using a work-stealing
 /// scheduler with dynamic load balancing and affinity-aware placement.
 
@@ -460,7 +471,7 @@ pub struct WorkerCapabilities {
     pub memory_gb: usize,
     pub target_triples: Vec<String>,
     pub features: Vec<String>, // e.g., "simd", "threads", "gpu"
-    pub current_load: f32, // 0.0 - 1.0
+    pub current_load: f32,     // 0.0 - 1.0
     pub last_heartbeat: u64,
 }
 
@@ -499,7 +510,10 @@ impl DynamicScheduler {
 
     /// Register a worker with the scheduler
     pub async fn register_worker(&self, capabilities: WorkerCapabilities) {
-        self.workers.write().await.insert(capabilities.worker_id.clone(), capabilities);
+        self.workers
+            .write()
+            .await
+            .insert(capabilities.worker_id.clone(), capabilities);
     }
 
     /// Unregister a worker
@@ -541,7 +555,7 @@ impl DynamicScheduler {
             let deps = job.dependencies.clone();
             let estimated = Self::estimate_duration(&job);
             let required_caps = Self::required_capabilities(&job);
-            
+
             let node = BuildGraphNode {
                 node_id: job.job_id.clone(),
                 job,
@@ -596,7 +610,8 @@ impl DynamicScheduler {
         let mut sorted = Vec::new();
         let mut visited = HashSet::new();
         let mut temp = HashSet::new();
-        let node_map: HashMap<String, &BuildGraphNode> = nodes.iter().map(|n| (n.node_id.clone(), n)).collect();
+        let node_map: HashMap<String, &BuildGraphNode> =
+            nodes.iter().map(|n| (n.node_id.clone(), n)).collect();
         let node_ids: Vec<String> = nodes.iter().map(|n| n.node_id.clone()).collect();
 
         fn visit(
@@ -639,10 +654,10 @@ impl DynamicScheduler {
     pub async fn steal_work(&self, worker_id: &str) -> Option<BuildGraphNode> {
         let workers = self.workers.read().await;
         let worker = workers.get(worker_id)?;
-        
+
         let mut ready = self.ready_queue.lock().await;
         let running = self.running_jobs.lock().await;
-        
+
         // Find best matching job for this worker's capabilities
         let mut best_idx = None;
         let mut best_score = f32::NEG_INFINITY;
@@ -668,10 +683,13 @@ impl DynamicScheduler {
             } else {
                 false
             };
-            
+
             if deps_satisfied {
                 if let Some(node) = graph.get(&node_id) {
-                    self.running_jobs.lock().await.insert(node_id.clone(), worker_id.to_string());
+                    self.running_jobs
+                        .lock()
+                        .await
+                        .insert(node_id.clone(), worker_id.to_string());
                     return Some(node.clone());
                 }
             } else {
@@ -712,9 +730,17 @@ impl DynamicScheduler {
     }
 
     /// Mark a job as completed
-    pub async fn complete_job(&self, node_id: &str, worker_id: &str, result: BuildResult) -> CodegenResult<()> {
+    pub async fn complete_job(
+        &self,
+        node_id: &str,
+        worker_id: &str,
+        result: BuildResult,
+    ) -> CodegenResult<()> {
         self.running_jobs.lock().await.remove(node_id);
-        self.completed_nodes.lock().await.insert(node_id.to_string());
+        self.completed_nodes
+            .lock()
+            .await
+            .insert(node_id.to_string());
 
         // Check for newly ready nodes
         let graph = self.build_graph.read().await;
@@ -754,7 +780,10 @@ impl DynamicScheduler {
             ready_nodes: ready.len(),
             running_nodes: running.len(),
             completed_nodes: completed.len(),
-            worker_loads: workers.values().map(|w| (w.worker_id.clone(), w.current_load)).collect(),
+            worker_loads: workers
+                .values()
+                .map(|w| (w.worker_id.clone(), w.current_load))
+                .collect(),
         }
     }
 }
@@ -770,15 +799,14 @@ pub struct SchedulerStats {
     pub worker_loads: Vec<(String, f32)>,
 }
 
+use ring::rand::{SecureRandom, SystemRandom};
 /// ===========================================================================
 /// 22.5 Build Reproducibility Attestation: SLSA Level 3+ Provenance
 /// ===========================================================================
-/// 
+///
 /// Generates signed build provenance attestations for supply chain security.
 /// Includes hermetic build verification, dependency pinning, and transitive closure.
-
-use ring::signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey, ED25519};
-use ring::rand::{SystemRandom, SecureRandom};
+use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 
 /// Build provenance attestation (SLSA Provenance v1)
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -870,7 +898,10 @@ impl AttestationSigner {
         let key_pair = Ed25519KeyPair::from_pkcs8(pkcs8_bytes.as_ref())
             .map_err(|e| CodegenError::InternalError(format!("Key parsing failed: {:?}", e)))?;
         let public_key_der = key_pair.public_key().as_ref().to_vec();
-        Ok(Self { key_pair, public_key_der })
+        Ok(Self {
+            key_pair,
+            public_key_der,
+        })
     }
 
     /// Load existing key pair from PKCS8
@@ -878,14 +909,20 @@ impl AttestationSigner {
         let key_pair = Ed25519KeyPair::from_pkcs8(pkcs8)
             .map_err(|e| CodegenError::InternalError(format!("Key loading failed: {:?}", e)))?;
         let public_key_der = key_pair.public_key().as_ref().to_vec();
-        Ok(Self { key_pair, public_key_der })
+        Ok(Self {
+            key_pair,
+            public_key_der,
+        })
     }
 
     /// Get public key in PEM format
     pub fn public_key_pem(&self) -> String {
-        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
         let b64 = STANDARD.encode(&self.public_key_der);
-        format!("-----BEGIN PUBLIC KEY-----\n{}\n-----END PUBLIC KEY-----", b64)
+        format!(
+            "-----BEGIN PUBLIC KEY-----\n{}\n-----END PUBLIC KEY-----",
+            b64
+        )
     }
 
     /// Sign build provenance
@@ -893,7 +930,7 @@ impl AttestationSigner {
         let canonical = self.canonicalize_provenance(provenance)?;
         let signature = self.key_pair.sign(canonical.as_bytes());
         let mut signed = provenance.clone();
-        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
         signed.signature = Some(STANDARD.encode(signature.as_ref()));
         signed.public_key = Some(self.public_key_pem());
         Ok(signed)
@@ -901,15 +938,20 @@ impl AttestationSigner {
 
     /// Verify a signed provenance
     pub fn verify_provenance(provenance: &BuildProvenance) -> CodegenResult<bool> {
-        let signature = provenance.signature.as_ref()
+        let signature = provenance
+            .signature
+            .as_ref()
             .ok_or_else(|| CodegenError::VerificationError("Missing signature".to_string()))?;
-        let public_key = provenance.public_key.as_ref()
+        let public_key = provenance
+            .public_key
+            .as_ref()
             .ok_or_else(|| CodegenError::VerificationError("Missing public key".to_string()))?;
 
-        use base64::{engine::general_purpose::STANDARD, Engine as _};
-        let sig_bytes = STANDARD.decode(signature)
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let sig_bytes = STANDARD
+            .decode(signature)
             .map_err(|e| CodegenError::SerializationError(e.to_string()))?;
-        
+
         // Extract public key from PEM
         let pem = public_key.trim();
         let b64 = pem
@@ -918,14 +960,18 @@ impl AttestationSigner {
             .strip_suffix("-----END PUBLIC KEY-----")
             .unwrap_or(pem)
             .trim();
-        let pub_key_der = STANDARD.decode(b64)
+        let pub_key_der = STANDARD
+            .decode(b64)
             .map_err(|e| CodegenError::SerializationError(e.to_string()))?;
 
         let peer_public_key = UnparsedPublicKey::new(&ED25519, pub_key_der);
         let canonical = Self::canonicalize_provenance_static(provenance)?;
-        
-        peer_public_key.verify(canonical.as_bytes(), &sig_bytes)
-            .map_err(|_| CodegenError::VerificationError("Signature verification failed".to_string()))?;
+
+        peer_public_key
+            .verify(canonical.as_bytes(), &sig_bytes)
+            .map_err(|_| {
+                CodegenError::VerificationError("Signature verification failed".to_string())
+            })?;
 
         Ok(true)
     }
@@ -940,10 +986,9 @@ impl AttestationSigner {
         let mut canon = provenance.clone();
         canon.signature = None;
         canon.public_key = None;
-        
+
         // Serialize with deterministic ordering
-        serde_json::to_string(&canon)
-            .map_err(|e| CodegenError::SerializationError(e.to_string()))
+        serde_json::to_string(&canon).map_err(|e| CodegenError::SerializationError(e.to_string()))
     }
 }
 
@@ -956,11 +1001,17 @@ pub struct BuildAttestationGenerator {
 impl BuildAttestationGenerator {
     pub fn new(config: DistributedBuildConfig) -> CodegenResult<Self> {
         let signer = AttestationSigner::generate()?;
-        Ok(Self { signer, build_config: config })
+        Ok(Self {
+            signer,
+            build_config: config,
+        })
     }
 
     pub fn with_signer(config: DistributedBuildConfig, signer: AttestationSigner) -> Self {
-        Self { signer, build_config: config }
+        Self {
+            signer,
+            build_config: config,
+        }
     }
 
     /// Generate provenance for a completed build
@@ -979,7 +1030,8 @@ impl BuildAttestationGenerator {
         let duration_ms: u64 = build_results.iter().map(|r| r.duration_ms).sum();
         let finished_at = started_at + (duration_ms / 1000) + 1;
 
-        let artifacts: Vec<Artifact> = build_results.iter()
+        let artifacts: Vec<Artifact> = build_results
+            .iter()
             .filter_map(|r| r.artifact.as_ref())
             .enumerate()
             .map(|(i, a)| Artifact {
@@ -1008,7 +1060,10 @@ impl BuildAttestationGenerator {
                     let mut m = HashMap::new();
                     m.insert("target".to_string(), "wasm32-gc".to_string());
                     m.insert("opt_level".to_string(), "2".to_string());
-                    m.insert("incremental".to_string(), self.build_config.incremental.to_string());
+                    m.insert(
+                        "incremental".to_string(),
+                        self.build_config.incremental.to_string(),
+                    );
                     m
                 },
                 environment: Self::filter_env(),

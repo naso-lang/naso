@@ -5,11 +5,11 @@
 //!
 //! This is part of Phase 30: Language Stabilization & Standardization.
 
+use clap::Parser;
+use colored::Colorize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
-use colored::Colorize;
-use clap::Parser;
 use walkdir::WalkDir;
 
 #[derive(Error, Debug)]
@@ -54,7 +54,7 @@ pub enum EditionStatus {
 pub struct EditionFeature {
     pub name: String,
     pub description: String,
-    pub gate: String,  // cfg flag name
+    pub gate: String, // cfg flag name
     pub since: u32,
     pub unstable: bool,
 }
@@ -165,113 +165,122 @@ impl EditionManager {
         });
 
         // Edition 2027 - Enhanced
-        self.editions.insert(2027, EditionInfo {
-            year: 2027,
-            name: "2027".to_string(),
-            status: EditionStatus::Planned,
-            features: vec![
-                EditionFeature {
-                    name: "enhanced_dependent_types".to_string(),
-                    description: "Improved dependent type ergonomics, better inference".to_string(),
-                    gate: "feature=enhanced-dependent-types".to_string(),
-                    since: 2027,
-                    unstable: true,
-                },
-                EditionFeature {
-                    name: "implicit_effects".to_string(),
-                    description: "Effect inference without explicit annotations".to_string(),
-                    gate: "feature=implicit-effects".to_string(),
-                    since: 2027,
-                    unstable: true,
-                },
-                EditionFeature {
-                    name: "pattern_types".to_string(),
-                    description: "Type patterns in match expressions".to_string(),
-                    gate: "feature=pattern-types".to_string(),
-                    since: 2027,
-                    unstable: true,
-                },
-                EditionFeature {
-                    name: "const_generics_v2".to_string(),
-                    description: "Enhanced const generics with arbitrary expressions".to_string(),
-                    gate: "feature=const-generics-v2".to_string(),
-                    since: 2027,
-                    unstable: true,
-                },
-                EditionFeature {
-                    name: "async_trait".to_string(),
-                    description: "Native async trait support".to_string(),
-                    gate: "feature=async-trait".to_string(),
-                    since: 2027,
-                    unstable: true,
-                },
-                EditionFeature {
-                    name: "stdlib_v2".to_string(),
-                    description: "Redesigned standard library with better ergonomics".to_string(),
-                    gate: "feature=stdlib-v2".to_string(),
-                    since: 2027,
-                    unstable: true,
-                },
-                EditionFeature {
-                    name: "macro_rules_v2".to_string(),
-                    description: "Improved macro system with better hygiene".to_string(),
-                    gate: "feature=macro-rules-v2".to_string(),
-                    since: 2027,
-                    unstable: true,
-                },
-            ],
-            deprecated: vec![
-                "explicit_effect_annotations".to_string(),
-                "legacy_const_generics".to_string(),
-            ],
-            removed: vec![],
-        });
+        self.editions.insert(
+            2027,
+            EditionInfo {
+                year: 2027,
+                name: "2027".to_string(),
+                status: EditionStatus::Planned,
+                features: vec![
+                    EditionFeature {
+                        name: "enhanced_dependent_types".to_string(),
+                        description: "Improved dependent type ergonomics, better inference"
+                            .to_string(),
+                        gate: "feature=enhanced-dependent-types".to_string(),
+                        since: 2027,
+                        unstable: true,
+                    },
+                    EditionFeature {
+                        name: "implicit_effects".to_string(),
+                        description: "Effect inference without explicit annotations".to_string(),
+                        gate: "feature=implicit-effects".to_string(),
+                        since: 2027,
+                        unstable: true,
+                    },
+                    EditionFeature {
+                        name: "pattern_types".to_string(),
+                        description: "Type patterns in match expressions".to_string(),
+                        gate: "feature=pattern-types".to_string(),
+                        since: 2027,
+                        unstable: true,
+                    },
+                    EditionFeature {
+                        name: "const_generics_v2".to_string(),
+                        description: "Enhanced const generics with arbitrary expressions"
+                            .to_string(),
+                        gate: "feature=const-generics-v2".to_string(),
+                        since: 2027,
+                        unstable: true,
+                    },
+                    EditionFeature {
+                        name: "async_trait".to_string(),
+                        description: "Native async trait support".to_string(),
+                        gate: "feature=async-trait".to_string(),
+                        since: 2027,
+                        unstable: true,
+                    },
+                    EditionFeature {
+                        name: "stdlib_v2".to_string(),
+                        description: "Redesigned standard library with better ergonomics"
+                            .to_string(),
+                        gate: "feature=stdlib-v2".to_string(),
+                        since: 2027,
+                        unstable: true,
+                    },
+                    EditionFeature {
+                        name: "macro_rules_v2".to_string(),
+                        description: "Improved macro system with better hygiene".to_string(),
+                        gate: "feature=macro-rules-v2".to_string(),
+                        since: 2027,
+                        unstable: true,
+                    },
+                ],
+                deprecated: vec![
+                    "explicit_effect_annotations".to_string(),
+                    "legacy_const_generics".to_string(),
+                ],
+                removed: vec![],
+            },
+        );
 
         // Edition 2030 - Future
-        self.editions.insert(2030, EditionInfo {
-            year: 2030,
-            name: "2030".to_string(),
-            status: EditionStatus::Planned,
-            features: vec![
-                EditionFeature {
-                    name: "ai_assisted_compilation".to_string(),
-                    description: "AI-guided optimization and code generation".to_string(),
-                    gate: "feature=ai-compilation".to_string(),
-                    since: 2030,
-                    unstable: true,
-                },
-                EditionFeature {
-                    name: "advanced_quantum".to_string(),
-                    description: "Fault-tolerant quantum computing primitives".to_string(),
-                    gate: "feature=advanced-quantum".to_string(),
-                    since: 2030,
-                    unstable: true,
-                },
-                EditionFeature {
-                    name: "formal_stdlib".to_string(),
-                    description: "Fully verified standard library in Lean 4".to_string(),
-                    gate: "feature=formal-stdlib".to_string(),
-                    since: 2030,
-                    unstable: true,
-                },
-                EditionFeature {
-                    name: "effect_rows_in_types".to_string(),
-                    description: "Effect rows as first-class type components".to_string(),
-                    gate: "feature=effect-rows-in-types".to_string(),
-                    since: 2030,
-                    unstable: true,
-                },
-                EditionFeature {
-                    name: "linear_logic_v2".to_string(),
-                    description: "Enhanced linear logic with session types".to_string(),
-                    gate: "feature=linear-logic-v2".to_string(),
-                    since: 2030,
-                    unstable: true,
-                },
-            ],
-            deprecated: vec![],
-            removed: vec![],
-        });
+        self.editions.insert(
+            2030,
+            EditionInfo {
+                year: 2030,
+                name: "2030".to_string(),
+                status: EditionStatus::Planned,
+                features: vec![
+                    EditionFeature {
+                        name: "ai_assisted_compilation".to_string(),
+                        description: "AI-guided optimization and code generation".to_string(),
+                        gate: "feature=ai-compilation".to_string(),
+                        since: 2030,
+                        unstable: true,
+                    },
+                    EditionFeature {
+                        name: "advanced_quantum".to_string(),
+                        description: "Fault-tolerant quantum computing primitives".to_string(),
+                        gate: "feature=advanced-quantum".to_string(),
+                        since: 2030,
+                        unstable: true,
+                    },
+                    EditionFeature {
+                        name: "formal_stdlib".to_string(),
+                        description: "Fully verified standard library in Lean 4".to_string(),
+                        gate: "feature=formal-stdlib".to_string(),
+                        since: 2030,
+                        unstable: true,
+                    },
+                    EditionFeature {
+                        name: "effect_rows_in_types".to_string(),
+                        description: "Effect rows as first-class type components".to_string(),
+                        gate: "feature=effect-rows-in-types".to_string(),
+                        since: 2030,
+                        unstable: true,
+                    },
+                    EditionFeature {
+                        name: "linear_logic_v2".to_string(),
+                        description: "Enhanced linear logic with session types".to_string(),
+                        gate: "feature=linear-logic-v2".to_string(),
+                        since: 2030,
+                        unstable: true,
+                    },
+                ],
+                deprecated: vec![],
+                removed: vec![],
+            },
+        );
     }
 
     /// Get edition info
@@ -288,7 +297,10 @@ impl EditionManager {
 
     /// Check if edition is supported
     pub fn is_supported(&self, year: u32) -> bool {
-        self.editions.get(&year).map(|e| e.status != EditionStatus::Planned).unwrap_or(false)
+        self.editions
+            .get(&year)
+            .map(|e| e.status != EditionStatus::Planned)
+            .unwrap_or(false)
     }
 
     /// Get current edition
@@ -307,35 +319,40 @@ impl EditionManager {
 
     /// Check if feature is available in edition
     pub fn has_feature(&self, year: u32, feature: &str) -> bool {
-        self.editions.get(&year)
+        self.editions
+            .get(&year)
             .map(|e| e.features.iter().any(|f| f.name == feature))
             .unwrap_or(false)
     }
 
     /// Get feature gate for edition
     pub fn feature_gate(&self, year: u32, feature: &str) -> Option<String> {
-        self.editions.get(&year)
+        self.editions
+            .get(&year)
             .and_then(|e| e.features.iter().find(|f| f.name == feature))
             .map(|f| f.gate.clone())
     }
 
     /// Get deprecated features in edition
     pub fn deprecated_features(&self, year: u32) -> Vec<String> {
-        self.editions.get(&year)
+        self.editions
+            .get(&year)
             .map(|e| e.deprecated.clone())
             .unwrap_or_default()
     }
 
     /// Get removed features in edition
     pub fn removed_features(&self, year: u32) -> Vec<String> {
-        self.editions.get(&year)
+        self.editions
+            .get(&year)
             .map(|e| e.removed.clone())
             .unwrap_or_default()
     }
 
     /// Generate Cargo.toml edition configuration
     pub fn generate_cargo_config(&self, year: u32) -> Result<String, EditionError> {
-        let edition = self.get_edition(year)
+        let edition = self
+            .get_edition(year)
             .ok_or_else(|| EditionError::UnknownEdition(year.to_string()))?;
 
         let mut config = String::new();
@@ -352,7 +369,10 @@ impl EditionManager {
         config.push_str("\n# Unstable features (require explicit opt-in)\n");
         for feature in &edition.features {
             if feature.unstable {
-                config.push_str(&format!("# {} = []  # {}\n", feature.gate, feature.description));
+                config.push_str(&format!(
+                    "# {} = []  # {}\n",
+                    feature.gate, feature.description
+                ));
             }
         }
 
@@ -387,12 +407,18 @@ impl MigrationTool {
         to: u32,
     ) -> Result<MigrationReport, EditionError> {
         if from >= to {
-            return Err(EditionError::MigrationFailed("Target edition must be newer".into()));
+            return Err(EditionError::MigrationFailed(
+                "Target edition must be newer".into(),
+            ));
         }
 
-        let from_edition = self.manager.get_edition(from)
+        let from_edition = self
+            .manager
+            .get_edition(from)
             .ok_or_else(|| EditionError::UnknownEdition(from.to_string()))?;
-        let to_edition = self.manager.get_edition(to)
+        let to_edition = self
+            .manager
+            .get_edition(to)
             .ok_or_else(|| EditionError::UnknownEdition(to.to_string()))?;
 
         let mut report = MigrationReport {
@@ -408,7 +434,8 @@ impl MigrationTool {
         let cargo_toml = crate_path.join("Cargo.toml");
         if cargo_toml.exists() {
             let content = std::fs::read_to_string(&cargo_toml)?;
-            let mut cargo: toml::Value = content.parse()
+            let mut cargo: toml::Value = content
+                .parse()
                 .map_err(|e: toml::de::Error| EditionError::ConfigError(e.to_string()))?;
 
             // Update edition field
@@ -459,7 +486,10 @@ impl MigrationTool {
                             old_value: Some(dep.clone()),
                             new_value: None,
                         });
-                        report.warnings.push(format!("Feature '{}' was deprecated in edition {}", dep, to.year));
+                        report.warnings.push(format!(
+                            "Feature '{}' was deprecated in edition {}",
+                            dep, to.year
+                        ));
                     }
                 }
             }
@@ -470,7 +500,10 @@ impl MigrationTool {
             if let Some(features) = cargo.get_mut("features") {
                 if let Some(table) = features.as_table_mut() {
                     if table.remove(removed).is_some() {
-                        report.errors.push(format!("Feature '{}' was removed in edition {}", removed, to.year));
+                        report.errors.push(format!(
+                            "Feature '{}' was removed in edition {}",
+                            removed, to.year
+                        ));
                     }
                 }
             }
@@ -489,22 +522,37 @@ impl MigrationTool {
         // Walk source files
         for entry in walkdir::WalkDir::new(crate_path.join("src")) {
             let entry = entry?;
-            if entry.path().extension().map_or(false, |ext| ext == "naso" || ext == "rs") {
+            if entry
+                .path()
+                .extension()
+                .map_or(false, |ext| ext == "naso" || ext == "rs")
+            {
                 let content = std::fs::read_to_string(entry.path())?;
                 let mut new_content = content.clone();
                 let mut changed = false;
 
                 // Update edition declaration
                 if let Some(pos) = new_content.find("edition ") {
-                    let line_end = new_content[pos..].find('\n').unwrap_or(new_content.len() - pos);
+                    let line_end = new_content[pos..]
+                        .find('\n')
+                        .unwrap_or(new_content.len() - pos);
                     let line = &new_content[pos..pos + line_end];
                     if line.contains(&from.year.to_string()) {
-                        new_content = new_content.replacen(&from.year.to_string(), &to.year.to_string(), 1);
+                        new_content =
+                            new_content.replacen(&from.year.to_string(), &to.year.to_string(), 1);
                         changed = true;
                         report.changes.push(MigrationChange {
-                            file: entry.path().strip_prefix(crate_path).unwrap().to_string_lossy().to_string(),
+                            file: entry
+                                .path()
+                                .strip_prefix(crate_path)
+                                .unwrap()
+                                .to_string_lossy()
+                                .to_string(),
                             change_type: ChangeType::EditionUpdate,
-                            description: format!("Updated edition declaration from {} to {}", from.year, to.year),
+                            description: format!(
+                                "Updated edition declaration from {} to {}",
+                                from.year, to.year
+                            ),
                             old_value: Some(from.year.to_string()),
                             new_value: Some(to.year.to_string()),
                         });
@@ -601,12 +649,25 @@ impl EditionConfig {
         self
     }
 
-    pub fn check_feature(&self, manager: &EditionManager, feature: &str) -> Result<(), EditionError> {
-        let edition = manager.get_edition(self.edition)
+    pub fn check_feature(
+        &self,
+        manager: &EditionManager,
+        feature: &str,
+    ) -> Result<(), EditionError> {
+        let edition = manager
+            .get_edition(self.edition)
             .ok_or_else(|| EditionError::UnknownEdition(self.edition.to_string()))?;
 
-        let feat = edition.features.iter().find(|f| f.name == feature || f.gate == feature)
-            .ok_or_else(|| EditionError::NotSupported(format!("Feature '{}' not in edition {}", feature, self.edition)))?;
+        let feat = edition
+            .features
+            .iter()
+            .find(|f| f.name == feature || f.gate == feature)
+            .ok_or_else(|| {
+                EditionError::NotSupported(format!(
+                    "Feature '{}' not in edition {}",
+                    feature, self.edition
+                ))
+            })?;
 
         if feat.unstable && !self.allow_unstable {
             return Err(EditionError::NotSupported(format!(
@@ -650,11 +711,7 @@ enum EditionCommand {
     /// Show edition details
     Show { year: u32 },
     /// Migrate crate to new edition
-    Migrate {
-        path: PathBuf,
-        from: u32,
-        to: u32,
-    },
+    Migrate { path: PathBuf, from: u32, to: u32 },
     /// Check edition compatibility
     Check { path: PathBuf },
     /// Generate Cargo.toml config for edition
@@ -675,7 +732,12 @@ impl EditionCli {
                         EditionStatus::Preview => "Preview".yellow(),
                         EditionStatus::Planned => "Planned".blue(),
                     };
-                    println!("  {} ({}) - {}", edition.year.to_string().bold(), status, edition.name);
+                    println!(
+                        "  {} ({}) - {}",
+                        edition.year.to_string().bold(),
+                        status,
+                        edition.name
+                    );
                     for feat in &edition.features {
                         let unstable = if feat.unstable { " [unstable]" } else { "" };
                         println!("    • {}: {}{}", feat.name, feat.description, unstable);
@@ -684,12 +746,18 @@ impl EditionCli {
             }
             EditionCommand::Show { year } => {
                 if let Some(edition) = manager.get_edition(year) {
-                    println!("{}", format!("Edition {} ({})", year, edition.name).bold().cyan());
+                    println!(
+                        "{}",
+                        format!("Edition {} ({})", year, edition.name).bold().cyan()
+                    );
                     println!("Status: {:?}", edition.status);
                     println!("\nFeatures:");
                     for feat in &edition.features {
                         let unstable = if feat.unstable { " [unstable]" } else { "" };
-                        println!("  • {} ({}): {}{}", feat.name, feat.gate, feat.description, unstable);
+                        println!(
+                            "  • {} ({}): {}{}",
+                            feat.name, feat.gate, feat.description, unstable
+                        );
                     }
                     if !edition.deprecated.is_empty() {
                         println!("\nDeprecated:");
@@ -710,7 +778,10 @@ impl EditionCli {
             EditionCommand::Migrate { path, from, to } => {
                 let tool = MigrationTool::new();
                 let report = tool.migrate_crate(&path, from, to)?;
-                println!("{}", format!("Migration from {} to {}", from, to).bold().cyan());
+                println!(
+                    "{}",
+                    format!("Migration from {} to {}", from, to).bold().cyan()
+                );
                 println!("Changes: {}", report.changes.len());
                 for change in &report.changes {
                     println!("  • {}: {}", change.file, change.description);

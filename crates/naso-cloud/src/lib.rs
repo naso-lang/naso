@@ -71,13 +71,15 @@ pub type Result<T> = std::result::Result<T, CloudError>;
 // Re-export key types
 pub use config::{ConfigManager, ConfigSource};
 #[cfg(feature = "k8s")]
-pub use discovery::{ServiceDiscovery, ServiceInstance, ServiceDiscoveryBackend};
-pub use health::{HealthRegistry, HealthCheck, HealthStatus, HealthReport};
+pub use discovery::{ServiceDiscovery, ServiceDiscoveryBackend, ServiceInstance};
+pub use health::{HealthCheck, HealthRegistry, HealthReport, HealthStatus};
 #[cfg(feature = "k8s")]
-pub use kubernetes::{K8sClient, K8sConfig, PodInfo, ServiceEndpoints, ConfigMap, Secret, LeaderLock};
+pub use kubernetes::{
+    ConfigMap, K8sClient, K8sConfig, LeaderLock, PodInfo, Secret, ServiceEndpoints,
+};
+pub use serverless::{Request, Response, ServerlessPlatform, ServerlessRuntime};
 pub use shutdown::{ShutdownManager, ShutdownSignal};
 pub use vm::VmMetadata;
-pub use serverless::{ServerlessRuntime, ServerlessPlatform, Request, Response};
 
 /// Detect the current cloud provider
 pub fn detect_cloud_provider() -> CloudProvider {
@@ -225,10 +227,16 @@ impl CloudRuntimeBuilder {
                         if let Some(client) = k8s_client.clone() {
                             Some(ServiceDiscovery::kubernetes(client))
                         } else {
-                            return Err(CloudError::NotConfigured("Kubernetes client required for K8s service discovery".into()));
+                            return Err(CloudError::NotConfigured(
+                                "Kubernetes client required for K8s service discovery".into(),
+                            ));
                         }
                     }
-                    _ => return Err(CloudError::NotImplemented("Service discovery backend not implemented".into())),
+                    _ => {
+                        return Err(CloudError::NotImplemented(
+                            "Service discovery backend not implemented".into(),
+                        ));
+                    }
                 }
             } else {
                 None
@@ -376,7 +384,9 @@ impl CloudRuntime {
         if let Some(sd) = &self.service_discovery {
             sd.discover(service).await
         } else {
-            Err(CloudError::NotConfigured("Service discovery not configured".into()))
+            Err(CloudError::NotConfigured(
+                "Service discovery not configured".into(),
+            ))
         }
     }
 }

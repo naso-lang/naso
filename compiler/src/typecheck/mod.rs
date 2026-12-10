@@ -129,7 +129,11 @@ impl TypeChecker {
     }
 
     /// Check a block
-    pub fn check_block(&mut self, block: &Block, expected_ret: Option<&Type>) -> Result<(), error::TypeError> {
+    pub fn check_block(
+        &mut self,
+        block: &Block,
+        expected_ret: Option<&Type>,
+    ) -> Result<(), error::TypeError> {
         check::check_block(self, block, expected_ret)
     }
 
@@ -517,15 +521,24 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
         name: "Option::Some",
         params: vec![Param {
             name: Ident::new("value", Span::default()),
-            ty: Type::new(TypeKind::Named(Ident::new("T", Span::default()), Vec::new()), Quantity::Many, Span::default()),
+            ty: Type::new(
+                TypeKind::Named(Ident::new("T", Span::default()), Vec::new()),
+                Quantity::Many,
+                Span::default(),
+            ),
             quantity: Quantity::Many,
             mutability: Mutability::Immutable,
             span: Span::default(),
         }],
         ret_ty: Some(Type::new(
-            TypeKind::Named(Ident::new("Option", Span::default()), vec![
-                TypeArg::Type(Type::new(TypeKind::Named(Ident::new("T", Span::default()), Vec::new()), Quantity::Many, Span::default())),
-            ]),
+            TypeKind::Named(
+                Ident::new("Option", Span::default()),
+                vec![TypeArg::Type(Type::new(
+                    TypeKind::Named(Ident::new("T", Span::default()), Vec::new()),
+                    Quantity::Many,
+                    Span::default(),
+                ))],
+            ),
             Quantity::Many,
             Span::default(),
         )),
@@ -543,9 +556,14 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
         name: "Option::None",
         params: vec![],
         ret_ty: Some(Type::new(
-            TypeKind::Named(Ident::new("Option", Span::default()), vec![
-                TypeArg::Type(Type::new(TypeKind::Named(Ident::new("T", Span::default()), Vec::new()), Quantity::Many, Span::default())),
-            ]),
+            TypeKind::Named(
+                Ident::new("Option", Span::default()),
+                vec![TypeArg::Type(Type::new(
+                    TypeKind::Named(Ident::new("T", Span::default()), Vec::new()),
+                    Quantity::Many,
+                    Span::default(),
+                ))],
+            ),
             Quantity::Many,
             Span::default(),
         )),
@@ -565,16 +583,31 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
         name: "Result::Ok",
         params: vec![Param {
             name: Ident::new("value", Span::default()),
-            ty: Type::new(TypeKind::Named(Ident::new("T", Span::default()), Vec::new()), Quantity::Many, Span::default()),
+            ty: Type::new(
+                TypeKind::Named(Ident::new("T", Span::default()), Vec::new()),
+                Quantity::Many,
+                Span::default(),
+            ),
             quantity: Quantity::Many,
             mutability: Mutability::Immutable,
             span: Span::default(),
         }],
         ret_ty: Some(Type::new(
-            TypeKind::Named(Ident::new("Result", Span::default()), vec![
-                TypeArg::Type(Type::new(TypeKind::Named(Ident::new("T", Span::default()), Vec::new()), Quantity::Many, Span::default())),
-                TypeArg::Type(Type::new(TypeKind::Named(Ident::new("E", Span::default()), Vec::new()), Quantity::Many, Span::default())),
-            ]),
+            TypeKind::Named(
+                Ident::new("Result", Span::default()),
+                vec![
+                    TypeArg::Type(Type::new(
+                        TypeKind::Named(Ident::new("T", Span::default()), Vec::new()),
+                        Quantity::Many,
+                        Span::default(),
+                    )),
+                    TypeArg::Type(Type::new(
+                        TypeKind::Named(Ident::new("E", Span::default()), Vec::new()),
+                        Quantity::Many,
+                        Span::default(),
+                    )),
+                ],
+            ),
             Quantity::Many,
             Span::default(),
         )),
@@ -599,16 +632,31 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
         name: "Result::Err",
         params: vec![Param {
             name: Ident::new("error", Span::default()),
-            ty: Type::new(TypeKind::Named(Ident::new("E", Span::default()), Vec::new()), Quantity::Many, Span::default()),
+            ty: Type::new(
+                TypeKind::Named(Ident::new("E", Span::default()), Vec::new()),
+                Quantity::Many,
+                Span::default(),
+            ),
             quantity: Quantity::Many,
             mutability: Mutability::Immutable,
             span: Span::default(),
         }],
         ret_ty: Some(Type::new(
-            TypeKind::Named(Ident::new("Result", Span::default()), vec![
-                TypeArg::Type(Type::new(TypeKind::Named(Ident::new("T", Span::default()), Vec::new()), Quantity::Many, Span::default())),
-                TypeArg::Type(Type::new(TypeKind::Named(Ident::new("E", Span::default()), Vec::new()), Quantity::Many, Span::default())),
-            ]),
+            TypeKind::Named(
+                Ident::new("Result", Span::default()),
+                vec![
+                    TypeArg::Type(Type::new(
+                        TypeKind::Named(Ident::new("T", Span::default()), Vec::new()),
+                        Quantity::Many,
+                        Span::default(),
+                    )),
+                    TypeArg::Type(Type::new(
+                        TypeKind::Named(Ident::new("E", Span::default()), Vec::new()),
+                        Quantity::Many,
+                        Span::default(),
+                    )),
+                ],
+            ),
             Quantity::Many,
             Span::default(),
         )),
@@ -665,13 +713,14 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
             span: Span::default(),
         }],
         ret_ty: Some(Type::new(
-            TypeKind::Named(Ident::new("Result", Span::default()), vec![
-                TypeArg::Type(Type::new(
+            TypeKind::Named(
+                Ident::new("Result", Span::default()),
+                vec![TypeArg::Type(Type::new(
                     TypeKind::Named(Ident::new("Listener", Span::default()), Vec::new()),
                     Quantity::One,
                     Span::default(),
-                ))
-            ]),
+                ))],
+            ),
             Quantity::Many,
             Span::default(),
         )),
@@ -724,7 +773,10 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
             Param {
                 name: Ident::new("buf", Span::default()),
                 ty: Type::new(
-                    TypeKind::Array(Box::new(Type::new(TypeKind::UInt, Quantity::Many, Span::default())), None),
+                    TypeKind::Array(
+                        Box::new(Type::new(TypeKind::UInt, Quantity::Many, Span::default())),
+                        None,
+                    ),
                     Quantity::One,
                     Span::default(),
                 ),
@@ -734,9 +786,14 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
             },
         ],
         ret_ty: Some(Type::new(
-            TypeKind::Named(Ident::new("Result", Span::default()), vec![
-                TypeArg::Type(Type::new(TypeKind::Int, Quantity::Many, Span::default()))
-            ]),
+            TypeKind::Named(
+                Ident::new("Result", Span::default()),
+                vec![TypeArg::Type(Type::new(
+                    TypeKind::Int,
+                    Quantity::Many,
+                    Span::default(),
+                ))],
+            ),
             Quantity::Many,
             Span::default(),
         )),
@@ -764,7 +821,10 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
             Param {
                 name: Ident::new("buf", Span::default()),
                 ty: Type::new(
-                    TypeKind::Array(Box::new(Type::new(TypeKind::UInt, Quantity::Many, Span::default())), None),
+                    TypeKind::Array(
+                        Box::new(Type::new(TypeKind::UInt, Quantity::Many, Span::default())),
+                        None,
+                    ),
                     Quantity::One,
                     Span::default(),
                 ),
@@ -774,9 +834,14 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
             },
         ],
         ret_ty: Some(Type::new(
-            TypeKind::Named(Ident::new("Result", Span::default()), vec![
-                TypeArg::Type(Type::new(TypeKind::Int, Quantity::Many, Span::default()))
-            ]),
+            TypeKind::Named(
+                Ident::new("Result", Span::default()),
+                vec![TypeArg::Type(Type::new(
+                    TypeKind::Int,
+                    Quantity::Many,
+                    Span::default(),
+                ))],
+            ),
             Quantity::Many,
             Span::default(),
         )),
@@ -813,8 +878,9 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
             span: Span::default(),
         }],
         ret_ty: Some(Type::new(
-            TypeKind::Named(Ident::new("Result", Span::default()), vec![
-                TypeArg::Type(Type::new(
+            TypeKind::Named(
+                Ident::new("Result", Span::default()),
+                vec![TypeArg::Type(Type::new(
                     TypeKind::Tuple(vec![
                         Type::new(
                             TypeKind::Named(Ident::new("Request", Span::default()), Vec::new()),
@@ -829,8 +895,8 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
                     ]),
                     Quantity::One,
                     Span::default(),
-                ))
-            ]),
+                ))],
+            ),
             Quantity::Many,
             Span::default(),
         )),
@@ -868,9 +934,10 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
             },
         ],
         ret_ty: Some(Type::new(
-            TypeKind::Named(Ident::new("Result", Span::default()), vec![
-                TypeArg::Type(Type::unit(Span::default()))
-            ]),
+            TypeKind::Named(
+                Ident::new("Result", Span::default()),
+                vec![TypeArg::Type(Type::unit(Span::default()))],
+            ),
             Quantity::Many,
             Span::default(),
         )),
@@ -886,7 +953,10 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
         params: vec![Param {
             name: Ident::new("body", Span::default()),
             ty: Type::new(
-                TypeKind::Array(Box::new(Type::new(TypeKind::Int, Quantity::Many, Span::default())), None),
+                TypeKind::Array(
+                    Box::new(Type::new(TypeKind::Int, Quantity::Many, Span::default())),
+                    None,
+                ),
                 Quantity::Many,
                 Span::default(),
             ),
@@ -1003,9 +1073,14 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
             span: Span::default(),
         }],
         ret_ty: Some(Type::new(
-            TypeKind::Named(Ident::new("Result", Span::default()), vec![
-                TypeArg::Type(Type::new(TypeKind::Int, Quantity::Many, Span::default()))
-            ]),
+            TypeKind::Named(
+                Ident::new("Result", Span::default()),
+                vec![TypeArg::Type(Type::new(
+                    TypeKind::Int,
+                    Quantity::Many,
+                    Span::default(),
+                ))],
+            ),
             Quantity::Many,
             Span::default(),
         )),
@@ -1025,9 +1100,14 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
             span: Span::default(),
         }],
         ret_ty: Some(Type::new(
-            TypeKind::Named(Ident::new("Result", Span::default()), vec![
-                TypeArg::Type(Type::new(TypeKind::Int, Quantity::Many, Span::default()))
-            ]),
+            TypeKind::Named(
+                Ident::new("Result", Span::default()),
+                vec![TypeArg::Type(Type::new(
+                    TypeKind::Int,
+                    Quantity::Many,
+                    Span::default(),
+                ))],
+            ),
             Quantity::Many,
             Span::default(),
         )),
@@ -1053,13 +1133,14 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
             span: Span::default(),
         }],
         ret_ty: Some(Type::new(
-            TypeKind::Named(Ident::new("Result", Span::default()), vec![
-                TypeArg::Type(Type::new(
+            TypeKind::Named(
+                Ident::new("Result", Span::default()),
+                vec![TypeArg::Type(Type::new(
                     TypeKind::Named(Ident::new("Listener", Span::default()), Vec::new()),
                     Quantity::Many,
                     Span::default(),
-                ))
-            ]),
+                ))],
+            ),
             Quantity::Many,
             Span::default(),
         )),
@@ -1072,33 +1153,32 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
     PreludeFn {
         generics: Vec::new(),
         name: "ok_tuple",
-        params: vec![
-            Param {
-                name: Ident::new("value", Span::default()),
-                ty: Type::new(
-                    TypeKind::Tuple(vec![
-                        Type::new(
-                            TypeKind::Named(Ident::new("Listener", Span::default()), Vec::new()),
-                            Quantity::Many,
-                            Span::default(),
-                        ),
-                        Type::new(
-                            TypeKind::Named(Ident::new("Stream", Span::default()), Vec::new()),
-                            Quantity::Many,
-                            Span::default(),
-                        ),
-                    ]),
-                    Quantity::Many,
-                    Span::default(),
-                ),
-                quantity: Quantity::Many,
-                mutability: Mutability::Immutable,
-                span: Span::default(),
-            },
-        ],
+        params: vec![Param {
+            name: Ident::new("value", Span::default()),
+            ty: Type::new(
+                TypeKind::Tuple(vec![
+                    Type::new(
+                        TypeKind::Named(Ident::new("Listener", Span::default()), Vec::new()),
+                        Quantity::Many,
+                        Span::default(),
+                    ),
+                    Type::new(
+                        TypeKind::Named(Ident::new("Stream", Span::default()), Vec::new()),
+                        Quantity::Many,
+                        Span::default(),
+                    ),
+                ]),
+                Quantity::Many,
+                Span::default(),
+            ),
+            quantity: Quantity::Many,
+            mutability: Mutability::Immutable,
+            span: Span::default(),
+        }],
         ret_ty: Some(Type::new(
-            TypeKind::Named(Ident::new("Result", Span::default()), vec![
-                TypeArg::Type(Type::new(
+            TypeKind::Named(
+                Ident::new("Result", Span::default()),
+                vec![TypeArg::Type(Type::new(
                     TypeKind::Tuple(vec![
                         Type::new(
                             TypeKind::Named(Ident::new("Listener", Span::default()), Vec::new()),
@@ -1113,8 +1193,8 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
                     ]),
                     Quantity::Many,
                     Span::default(),
-                ))
-            ]),
+                ))],
+            ),
             Quantity::Many,
             Span::default(),
         )),
@@ -1139,13 +1219,14 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
             span: Span::default(),
         }],
         ret_ty: Some(Type::new(
-            TypeKind::Named(Ident::new("Result", Span::default()), vec![
-                TypeArg::Type(Type::new(
+            TypeKind::Named(
+                Ident::new("Result", Span::default()),
+                vec![TypeArg::Type(Type::new(
                     TypeKind::Named(Ident::new("Response", Span::default()), Vec::new()),
                     Quantity::Many,
                     Span::default(),
-                ))
-            ]),
+                ))],
+            ),
             Quantity::Many,
             Span::default(),
         )),
@@ -1166,9 +1247,14 @@ fn load_prelude(env: &mut type_env::TypeEnv) {
             span: Span::default(),
         }],
         ret_ty: Some(Type::new(
-            TypeKind::Named(Ident::new("Result", Span::default()), vec![
-                TypeArg::Type(Type::new(TypeKind::Int, Quantity::Many, Span::default()))
-            ]),
+            TypeKind::Named(
+                Ident::new("Result", Span::default()),
+                vec![TypeArg::Type(Type::new(
+                    TypeKind::Int,
+                    Quantity::Many,
+                    Span::default(),
+                ))],
+            ),
             Quantity::Many,
             Span::default(),
         )),
@@ -1220,7 +1306,10 @@ pub fn check_program(program: &mut Program) -> CheckResult {
                             span: p.span,
                         })
                         .collect();
-                    let ret_ty = extern_fn.ret_ty.clone().unwrap_or(Type::unit(extern_fn.span));
+                    let ret_ty = extern_fn
+                        .ret_ty
+                        .clone()
+                        .unwrap_or(Type::unit(extern_fn.span));
                     let sig = crate::typecheck::type_env::FunctionSig {
                         name: extern_fn.name.clone(),
                         generics: vec![],
@@ -1231,8 +1320,11 @@ pub fn check_program(program: &mut Program) -> CheckResult {
                         is_async: false,
                         span: extern_fn.span,
                     };
-                    checker.env.functions.insert(extern_fn.name.clone(), sig.clone());
-                    
+                    checker
+                        .env
+                        .functions
+                        .insert(extern_fn.name.clone(), sig.clone());
+
                     // Also bind as callable variable
                     let param_tys: Vec<Type> = sig.params.iter().map(|p| p.ty.clone()).collect();
                     let func_ty = Type::new(

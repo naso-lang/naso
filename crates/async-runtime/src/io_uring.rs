@@ -18,10 +18,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use io_uring::{
-    opcode, types, IoUring, cqueue, squeue,
-};
 use io_uring::squeue::Flags as SqFlags;
+use io_uring::{IoUring, cqueue, opcode, squeue, types};
 use libc::{iovec, sockaddr};
 use parking_lot::Mutex as ParkingMutex;
 
@@ -71,12 +69,14 @@ impl FixedBufferPool {
             return Ok(());
         }
         // Build iovec array for registration
-        let iovecs: Vec<iovec> = self.buffers.iter().map(|b| {
-            iovec {
+        let iovecs: Vec<iovec> = self
+            .buffers
+            .iter()
+            .map(|b| iovec {
                 iov_base: b.as_ptr() as *mut c_void,
                 iov_len: b.len(),
-            }
-        }).collect();
+            })
+            .collect();
         // Safety: buffers live as long as the pool, which outlives the ring
         unsafe { submitter.register_buffers(&iovecs) }?;
         self.registered = true;
@@ -279,13 +279,16 @@ impl BatchSubmitter {
         };
 
         self.sqes.push(entry);
-        self.pending.insert(user_data, PendingOp {
-            op_type: OpType::Read,
-            waker: None,
-            buffer_id,
-            file_id: fixed_file,
-            timeout_user_data: None,
-        });
+        self.pending.insert(
+            user_data,
+            PendingOp {
+                op_type: OpType::Read,
+                waker: None,
+                buffer_id,
+                file_id: fixed_file,
+                timeout_user_data: None,
+            },
+        );
 
         user_data
     }
@@ -311,13 +314,16 @@ impl BatchSubmitter {
         };
 
         self.sqes.push(entry);
-        self.pending.insert(user_data, PendingOp {
-            op_type: OpType::Write,
-            waker: None,
-            buffer_id: None,
-            file_id: fixed_file,
-            timeout_user_data: None,
-        });
+        self.pending.insert(
+            user_data,
+            PendingOp {
+                op_type: OpType::Write,
+                waker: None,
+                buffer_id: None,
+                file_id: fixed_file,
+                timeout_user_data: None,
+            },
+        );
 
         user_data
     }
@@ -343,24 +349,22 @@ impl BatchSubmitter {
         };
 
         self.sqes.push(entry);
-        self.pending.insert(user_data, PendingOp {
-            op_type: OpType::Accept,
-            waker: None,
-            buffer_id: None,
-            file_id: fixed_file,
-            timeout_user_data: None,
-        });
+        self.pending.insert(
+            user_data,
+            PendingOp {
+                op_type: OpType::Accept,
+                waker: None,
+                buffer_id: None,
+                file_id: fixed_file,
+                timeout_user_data: None,
+            },
+        );
 
         user_data
     }
 
     /// Link a timeout to a pending operation (Task 33.6).
-    pub fn link_timeout(
-        &mut self,
-        op_user_data: u64,
-        timeout_user_data: u64,
-        _timeout_ns: u64,
-    ) {
+    pub fn link_timeout(&mut self, op_user_data: u64, timeout_user_data: u64, _timeout_ns: u64) {
         if let Some(op) = self.pending.get_mut(&op_user_data) {
             op.timeout_user_data = Some(timeout_user_data);
         }
@@ -382,7 +386,9 @@ impl BatchSubmitter {
                 let mut sq = ring.submission();
                 for sqe in chunk {
                     unsafe {
-                        sq.push(sqe).map_err(|_| io::Error::new(io::ErrorKind::Other, "submission queue full"))?;
+                        sq.push(sqe).map_err(|_| {
+                            io::Error::new(io::ErrorKind::Other, "submission queue full")
+                        })?;
                     }
                     submitted += 1;
                 }
@@ -396,11 +402,7 @@ impl BatchSubmitter {
     /// Flush with IORING_ENTER_EXT_ARG — submit multiple batches
     /// and wait for completions in a single extended enter call.
     /// This is the most efficient submission path on modern kernels (5.11+).
-    pub fn flush_ext(
-        &mut self,
-        ring: &mut IoUring,
-        min_complete: u32,
-    ) -> io::Result<u32> {
+    pub fn flush_ext(&mut self, ring: &mut IoUring, min_complete: u32) -> io::Result<u32> {
         if self.sqes.is_empty() {
             return Ok(0);
         }
@@ -412,7 +414,9 @@ impl BatchSubmitter {
             let mut sq = ring.submission();
             for sqe in self.sqes.drain(..) {
                 unsafe {
-                    sq.push(&sqe).map_err(|_| io::Error::new(io::ErrorKind::Other, "submission queue full"))?;
+                    sq.push(&sqe).map_err(|_| {
+                        io::Error::new(io::ErrorKind::Other, "submission queue full")
+                    })?;
                 }
             }
         } // sq dropped here, syncs tail
@@ -518,11 +522,7 @@ impl PollDriver {
 
             let mut pending = self.pending.lock();
             let waker = if let Some(mut op) = pending.remove(&user_data) {
-                if result >= 0 {
-                    op.waker.take()
-                } else {
-                    None
-                }
+                if result >= 0 { op.waker.take() } else { None }
             } else {
                 None
             };
@@ -544,7 +544,9 @@ impl PollDriver {
         fixed_file: Option<FileId>,
         buffer_id: Option<BufferId>,
     ) -> u64 {
-        self.submitter.lock().queue_read(fd, buf_ptr, len, fixed_file, buffer_id)
+        self.submitter
+            .lock()
+            .queue_read(fd, buf_ptr, len, fixed_file, buffer_id)
     }
 
     /// Queue a write operation.
@@ -555,7 +557,9 @@ impl PollDriver {
         len: u32,
         fixed_file: Option<FileId>,
     ) -> u64 {
-        self.submitter.lock().queue_write(fd, buf_ptr, len, fixed_file)
+        self.submitter
+            .lock()
+            .queue_write(fd, buf_ptr, len, fixed_file)
     }
 
     /// Set a waker for a pending operation.
@@ -605,7 +609,9 @@ impl SqPollDriver {
         fixed_file: Option<FileId>,
         buffer_id: Option<BufferId>,
     ) -> u64 {
-        self.submitter.lock().queue_read(fd, buf_ptr, len, fixed_file, buffer_id)
+        self.submitter
+            .lock()
+            .queue_read(fd, buf_ptr, len, fixed_file, buffer_id)
     }
 
     /// Queue a write operation.
@@ -616,7 +622,9 @@ impl SqPollDriver {
         len: u32,
         fixed_file: Option<FileId>,
     ) -> u64 {
-        self.submitter.lock().queue_write(fd, buf_ptr, len, fixed_file)
+        self.submitter
+            .lock()
+            .queue_write(fd, buf_ptr, len, fixed_file)
     }
 
     /// Flush all queued SQEs. With SQPOLL, the kernel thread picks them up.
@@ -648,11 +656,7 @@ impl SqPollDriver {
 
                 let mut pending = self.pending.lock();
                 let waker = if let Some(mut op) = pending.remove(&user_data) {
-                    if result >= 0 {
-                        op.waker.take()
-                    } else {
-                        None
-                    }
+                    if result >= 0 { op.waker.take() } else { None }
                 } else {
                     None
                 };
@@ -677,11 +681,7 @@ impl SqPollDriver {
                     let result = cqe.result();
                     let mut pending = self.pending.lock();
                     let waker = if let Some(mut op) = pending.remove(&user_data) {
-                        if result >= 0 {
-                            op.waker.take()
-                        } else {
-                            None
-                        }
+                        if result >= 0 { op.waker.take() } else { None }
                     } else {
                         None
                     };
@@ -743,9 +743,11 @@ impl TimeoutLinker {
             return None; // Already expired
         }
 
-        let timespec = Box::new(types::Timespec::new()
-            .sec(timeout_ns / 1_000_000_000)
-            .nsec((timeout_ns % 1_000_000_000) as u32));
+        let timespec = Box::new(
+            types::Timespec::new()
+                .sec(timeout_ns / 1_000_000_000)
+                .nsec((timeout_ns % 1_000_000_000) as u32),
+        );
         let timespec_ptr: *const types::Timespec = Box::into_raw(timespec);
 
         let op = opcode::Timeout::new(timespec_ptr)
@@ -901,11 +903,8 @@ impl AdvancedIoUringDriver {
 
         // Set up zero-copy buffer pool (Task 33.1 + 33.7)
         let buffer_pool = if config.enable_zero_copy {
-            let pool = ZeroCopyBufferPool::new(
-                config.buffer_count,
-                config.buffer_size,
-                &submitter,
-            )?;
+            let pool =
+                ZeroCopyBufferPool::new(config.buffer_count, config.buffer_size, &submitter)?;
             Some(pool)
         } else {
             None
@@ -1029,7 +1028,9 @@ impl AdvancedIoUringDriver {
 
     /// Link a timeout to a pending operation (Task 33.6).
     pub fn link_timeout(&self, op_user_data: u64, timeout_user_data: u64, deadline_ns: u64) {
-        self.timeout_linker.lock().link(op_user_data, timeout_user_data, deadline_ns);
+        self.timeout_linker
+            .lock()
+            .link(op_user_data, timeout_user_data, deadline_ns);
     }
 
     /// Submit all queued SQEs (Task 33.3 batched submission).
@@ -1044,13 +1045,15 @@ impl AdvancedIoUringDriver {
         let mut submitter = self.submitter.lock();
         let mut ring = self.ring.lock().unwrap();
         let count = submitter.process_completions(&mut ring);
-        ring.submit_and_wait(min as usize).map(|_| {
-            let more = submitter.process_completions(&mut ring);
-            count + more
-        }).or_else(|e| {
-            let more = submitter.process_completions(&mut ring);
-            Ok(count + more)
-        })
+        ring.submit_and_wait(min as usize)
+            .map(|_| {
+                let more = submitter.process_completions(&mut ring);
+                count + more
+            })
+            .or_else(|e| {
+                let more = submitter.process_completions(&mut ring);
+                Ok(count + more)
+            })
     }
 
     /// Poll for completions (non-blocking). Used by poll mode (Task 33.4).
@@ -1065,12 +1068,12 @@ impl AdvancedIoUringDriver {
     pub fn wait_completions(&self, min: u32) -> io::Result<u32> {
         let mut ring = self.ring.lock().unwrap();
         let mut submitter = self.submitter.lock();
-        ring.submit_and_wait(min as usize).map(|_| {
-            submitter.process_completions(&mut ring)
-        }).or_else(|e| {
-            let count = submitter.process_completions(&mut ring);
-            Ok(count)
-        })
+        ring.submit_and_wait(min as usize)
+            .map(|_| submitter.process_completions(&mut ring))
+            .or_else(|e| {
+                let count = submitter.process_completions(&mut ring);
+                Ok(count)
+            })
     }
 
     /// Get the buffer pool for zero-copy operations.
@@ -1133,10 +1136,7 @@ pub extern "C" fn naso_uring_advanced_free(handle: *mut c_void) {
 
 /// Register a file with the advanced io_uring driver
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_uring_advanced_register_file(
-    handle: *mut c_void,
-    fd: u64,
-) -> u32 {
+pub extern "C" fn naso_uring_advanced_register_file(handle: *mut c_void, fd: u64) -> u32 {
     if handle.is_null() {
         return 0;
     }
@@ -1199,10 +1199,7 @@ pub extern "C" fn naso_uring_advanced_submit(handle: *mut c_void) -> u64 {
 
 /// Wait for completions
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_uring_advanced_wait(
-    handle: *mut c_void,
-    min_completions: u32,
-) -> u64 {
+pub extern "C" fn naso_uring_advanced_wait(handle: *mut c_void, min_completions: u32) -> u64 {
     if handle.is_null() {
         return 0;
     }

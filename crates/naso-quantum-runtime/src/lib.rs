@@ -18,16 +18,22 @@ pub mod qir_executor;
 pub mod simulator;
 pub mod types;
 
-pub use backend::{QuantumBackend, BackendCapabilities, BackendConfig, ShotResult, Observable, CalibrationData, BackendProperties};
-pub use circuit::{QuantumCircuit, GateOperation, CircuitBuilder};
-pub use error_mitigation::{ErrorMitigation, ZNEConfig, ZNEMitigation, PECConfig, PECMitigation, DDConfig, DDMitigation, MeasurementErrorMitigation, ZNEMethod};
+pub use backend::{
+    BackendCapabilities, BackendConfig, BackendProperties, CalibrationData, Observable,
+    QuantumBackend, ShotResult,
+};
+pub use circuit::{CircuitBuilder, GateOperation, QuantumCircuit};
+pub use dispatch::{DispatchConfig, DispatchResult, KernelDispatcher, QAOAResult, VQEResult};
+pub use error_mitigation::{
+    DDConfig, DDMitigation, ErrorMitigation, MeasurementErrorMitigation, PECConfig, PECMitigation,
+    ZNEConfig, ZNEMethod, ZNEMitigation,
+};
 pub use execution::{ExecutionConfig, ExecutionResult, ExpectationValue};
 pub use hardware::{HardwareBackend, IBMBackend, IonQBackend, RigettiBackend};
 pub use job::{BatchJob, BatchResult, JobManager};
-pub use qir_executor::{QIRExecutor, QIRRuntime, QIROperation, QIRCircuit};
-pub use simulator::{StateVectorSimulator, SimulationConfig, DDSequence};
+pub use qir_executor::{QIRCircuit, QIRExecutor, QIROperation, QIRRuntime};
+pub use simulator::{DDSequence, SimulationConfig, StateVectorSimulator};
 pub use types::{JobHandle, JobStatus, QuantumJob};
-pub use dispatch::{KernelDispatcher, DispatchConfig, DispatchResult, VQEResult, QAOAResult};
 
 /// Version of the quantum runtime
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -54,8 +54,8 @@ impl Response {
     }
 
     pub fn json<T: Serialize>(value: &T) -> Result<Self> {
-        let body = serde_json::to_vec(value)
-            .map_err(|e| CloudError::SerializationError(e.to_string()))?;
+        let body =
+            serde_json::to_vec(value).map_err(|e| CloudError::SerializationError(e.to_string()))?;
         let mut headers = HashMap::new();
         headers.insert("content-type".into(), "application/json".into());
         Ok(Response {
@@ -123,25 +123,34 @@ impl ServerlessRuntime {
             ServerlessPlatform::AwsLambda => self.run_lambda(),
             ServerlessPlatform::GcpCloudRun => self.run_cloud_run(),
             ServerlessPlatform::Knative => self.run_knative(),
-            _ => Err(CloudError::NotImplemented(format!("Platform {:?} not implemented", self.platform))),
+            _ => Err(CloudError::NotImplemented(format!(
+                "Platform {:?} not implemented",
+                self.platform
+            ))),
         }
     }
 
     fn run_lambda(&self) -> Result<()> {
         // AWS Lambda Runtime API
         // Would implement lambda_runtime crate integration
-        Err(CloudError::NotImplemented("Lambda runtime not implemented".into()))
+        Err(CloudError::NotImplemented(
+            "Lambda runtime not implemented".into(),
+        ))
     }
 
     fn run_cloud_run(&self) -> Result<()> {
         // HTTP server for Cloud Run
         // Cloud Run sends HTTP requests to the container
-        Err(CloudError::NotImplemented("Cloud Run runtime not implemented".into()))
+        Err(CloudError::NotImplemented(
+            "Cloud Run runtime not implemented".into(),
+        ))
     }
 
     fn run_knative(&self) -> Result<()> {
         // Knative serving - HTTP based
-        Err(CloudError::NotImplemented("Knative runtime not implemented".into()))
+        Err(CloudError::NotImplemented(
+            "Knative runtime not implemented".into(),
+        ))
     }
 }
 
@@ -279,7 +288,12 @@ impl ServerlessMiddleware for LoggingMiddleware {
     }
 
     fn after(&self, request: &Request, response: &mut Response) -> Result<()> {
-        tracing::info!("Response: {} for {} {}", response.status, request.method, request.path);
+        tracing::info!(
+            "Response: {} for {} {}",
+            response.status,
+            request.method,
+            request.path
+        );
         Ok(())
     }
 }

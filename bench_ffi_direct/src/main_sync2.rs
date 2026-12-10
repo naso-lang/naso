@@ -44,7 +44,11 @@ fn main() {
 
                     if bytes_read > 0 {
                         // Write synchronously
-                        let _ = naso_write(client_fd, http_response.as_ptr() as *mut u8, http_response.len());
+                        let _ = naso_write(
+                            client_fd,
+                            http_response.as_ptr() as *mut u8,
+                            http_response.len(),
+                        );
                     }
 
                     naso_close(client_fd);
@@ -83,7 +87,8 @@ fn main() {
     ctrlc::set_handler(move || {
         println!("Shutting down...");
         running.store(false, Ordering::Relaxed);
-    }).expect("Error setting Ctrl-C handler");
+    })
+    .expect("Error setting Ctrl-C handler");
 
     // Wait for all workers
     for handle in handles {

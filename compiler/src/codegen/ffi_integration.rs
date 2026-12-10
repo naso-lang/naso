@@ -66,8 +66,14 @@ pub static FFI_SYMBOLS: &[(&str, &str)] = &[
     ("naso_pool_get_stats", "naso_pool_get_stats"),
     // Simplified pool FFI (scalar args for Naso examples)
     ("naso_pool_create_simple", "naso_pool_create_simple"),
-    ("naso_pool_get_connection_simple", "naso_pool_get_connection_simple"),
-    ("naso_pool_return_connection_simple", "naso_pool_return_connection_simple"),
+    (
+        "naso_pool_get_connection_simple",
+        "naso_pool_get_connection_simple",
+    ),
+    (
+        "naso_pool_return_connection_simple",
+        "naso_pool_return_connection_simple",
+    ),
     ("naso_pool_close_simple", "naso_pool_close_simple"),
 ];
 

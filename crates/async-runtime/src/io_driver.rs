@@ -6,10 +6,10 @@
 use std::future::Future;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener as StdTcpListener, TcpStream as StdTcpStream};
-use std::os::unix::io::{AsRawFd};
+use std::os::unix::io::AsRawFd;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Waker};
 use std::thread;
 use std::time::Duration;
@@ -21,7 +21,7 @@ use crate::runtime::RuntimeInner;
 use crate::timer::TimerWheel;
 
 #[cfg(feature = "io-uring")]
-use io_uring::{opcode, types, IoUring, cqueue};
+use io_uring::{IoUring, cqueue, opcode, types};
 
 /// I/O backend type
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,7 +167,8 @@ impl IoDriverHandle {
 
         let mut poll = self.inner.poll.lock().unwrap();
         let mut source = mio::net::TcpListener::from_std(listener);
-        poll.registry().register(&mut source, token, Interest::READABLE)?;
+        poll.registry()
+            .register(&mut source, token, Interest::READABLE)?;
 
         reg[token.0] = Some(IoRegistration {
             fd,
@@ -195,7 +196,8 @@ impl IoDriverHandle {
 
         let mut poll = self.inner.poll.lock().unwrap();
         let mut source = mio::net::TcpStream::from_std(stream);
-        poll.registry().register(&mut source, token, Interest::READABLE | Interest::WRITABLE)?;
+        poll.registry()
+            .register(&mut source, token, Interest::READABLE | Interest::WRITABLE)?;
 
         reg[token.0] = Some(IoRegistration {
             fd,
@@ -430,7 +432,8 @@ impl IoDriver {
             // This is a simplified global - in real impl would be tied to runtime
             let config = IoDriverConfig::default();
             let timer_wheel = Arc::new(TimerWheel::new());
-            let handle = IoDriverHandle::new(config, timer_wheel).expect("Failed to create global I/O driver");
+            let handle = IoDriverHandle::new(config, timer_wheel)
+                .expect("Failed to create global I/O driver");
             IoDriver {
                 handle,
                 poll_thread: None,
@@ -471,7 +474,7 @@ fn io_uring_available() -> bool {
 #[cfg(feature = "io-uring")]
 mod io_uring_driver {
     use super::*;
-    use io_uring::{IoUring, opcode, types, cqueue};
+    use io_uring::{IoUring, cqueue, opcode, types};
     use std::collections::HashMap;
 
     pub struct IoUringDriver {
@@ -492,22 +495,33 @@ mod io_uring_driver {
 
         pub fn submit_accept(&self, fd: u64, waker: Waker) -> io::Result<u64> {
             let user_data = self.next_user_data.fetch_add(1, Ordering::Relaxed);
-            let op = opcode::Accept::new(types::Fd(fd as i32), std::ptr::null_mut(), std::ptr::null_mut())
-                .build()
-                .user_data(user_data);
+            let op = opcode::Accept::new(
+                types::Fd(fd as i32),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+            .build()
+            .user_data(user_data);
 
             let mut ring = self.ring.lock().unwrap();
-            unsafe { ring.submission().push(&op).map_err(|e| io::Error::other(e))?; }
+            unsafe {
+                ring.submission()
+                    .push(&op)
+                    .map_err(|e| io::Error::other(e))?;
+            }
 
-            self.pending.lock().insert(user_data, PendingIo {
-                op: IoOp::Accept,
-                fd,
-                token: Token(0),
-                waker: Some(waker),
-                buffer: None,
-                buffer_offset: 0,
-                buffer_len: 0,
-            });
+            self.pending.lock().insert(
+                user_data,
+                PendingIo {
+                    op: IoOp::Accept,
+                    fd,
+                    token: Token(0),
+                    waker: Some(waker),
+                    buffer: None,
+                    buffer_offset: 0,
+                    buffer_len: 0,
+                },
+            );
 
             Ok(user_data)
         }
@@ -519,17 +533,24 @@ mod io_uring_driver {
                 .user_data(user_data);
 
             let mut ring = self.ring.lock().unwrap();
-            unsafe { ring.submission().push(&op).map_err(|e| io::Error::other(e))?; }
+            unsafe {
+                ring.submission()
+                    .push(&op)
+                    .map_err(|e| io::Error::other(e))?;
+            }
 
-            self.pending.lock().insert(user_data, PendingIo {
-                op: IoOp::Read,
-                fd,
-                token: Token(0),
-                waker: Some(waker),
-                buffer: Some(buf.to_vec()),
-                buffer_offset: 0,
-                buffer_len: buf.len(),
-            });
+            self.pending.lock().insert(
+                user_data,
+                PendingIo {
+                    op: IoOp::Read,
+                    fd,
+                    token: Token(0),
+                    waker: Some(waker),
+                    buffer: Some(buf.to_vec()),
+                    buffer_offset: 0,
+                    buffer_len: buf.len(),
+                },
+            );
 
             Ok(user_data)
         }
@@ -541,24 +562,33 @@ mod io_uring_driver {
                 .user_data(user_data);
 
             let mut ring = self.ring.lock().unwrap();
-            unsafe { ring.submission().push(&op).map_err(|e| io::Error::other(e))?; }
+            unsafe {
+                ring.submission()
+                    .push(&op)
+                    .map_err(|e| io::Error::other(e))?;
+            }
 
-            self.pending.lock().insert(user_data, PendingIo {
-                op: IoOp::Write,
-                fd,
-                token: Token(0),
-                waker: Some(waker),
-                buffer: Some(buf.to_vec()),
-                buffer_offset: 0,
-                buffer_len: buf.len(),
-            });
+            self.pending.lock().insert(
+                user_data,
+                PendingIo {
+                    op: IoOp::Write,
+                    fd,
+                    token: Token(0),
+                    waker: Some(waker),
+                    buffer: Some(buf.to_vec()),
+                    buffer_offset: 0,
+                    buffer_len: buf.len(),
+                },
+            );
 
             Ok(user_data)
         }
 
         pub fn submit_batch(&self) -> io::Result<u32> {
             let mut ring = self.ring.lock().unwrap();
-            ring.submit().map(|v| v as u32).map_err(|e| io::Error::other(e))
+            ring.submit()
+                .map(|v| v as u32)
+                .map_err(|e| io::Error::other(e))
         }
 
         pub fn wait_completions(&self, min: u32) -> io::Result<u32> {

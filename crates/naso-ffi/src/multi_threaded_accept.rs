@@ -1,13 +1,13 @@
 // ============================================================================
 // MULTI-THREADED ACCEPT LOOP IMPLEMENTATION
 // ============================================================================
-// 
+//
 // This module implements Priority 2: Multi-threaded Accept Loop with:
 // - SO_REUSEPORT support for multiple listeners
 // - Worker thread distribution
 // - Load balancing architecture
 // - Parallel accept processing
-// 
+//
 // Key Design:
 // 1. Sharded File Descriptor Table - Multiple locks for concurrent access
 // 2. Work-Stealing Accept Loop - Worker threads can steal work from each other
@@ -15,25 +15,25 @@
 // 4. Parallel Connection Processing - Multiple workers handle connections concurrently
 // ============================================================================
 
+use crate::ResourceID;
+use libc;
+use socket2::{Domain, Protocol, Socket, Type};
 use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::{Arc, Mutex, RwLock, OnceLock};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
-use std::hash::{Hash, Hasher};
-use std::collections::hash_map::DefaultHasher;
-use std::io::{Read, Write};
-use socket2::{Domain, Protocol, Socket, Type};
-use libc;
-use crate::ResourceID;
 
 // ============================================================================
 // SHARDED FILE DESCRIPTOR TABLE
 // ============================================================================
 
 /// Hash-based sharding for file descriptors to reduce lock contention
-const SHARD_COUNT: usize = 8;  // Can be tuned based on core count
+const SHARD_COUNT: usize = 8; // Can be tuned based on core count
 
 /// Sharded file descriptor table
 pub struct ShardedFdTable {
@@ -59,14 +59,14 @@ impl ShardedFdTable {
             next_fd: AtomicUsize::new(1),
         }
     }
-    
+
     /// Get shard index for a given fd
     pub fn get_shard_index(&self, fd: u64) -> usize {
         let mut hasher = DefaultHasher::new();
         fd.hash(&mut hasher);
         (hasher.finish() as usize) % SHARD_COUNT
     }
-    
+
     /// Insert a listener and return its fd
     pub fn insert_listener(&self, listener: TcpListener) -> u64 {
         let next_fd = self.next_fd.load(Ordering::Relaxed);
@@ -76,7 +76,7 @@ impl ShardedFdTable {
         self.next_fd.fetch_add(1, Ordering::Relaxed);
         fd
     }
-    
+
     /// Insert a stream and return its fd
     pub fn insert_stream(&self, stream: std::net::TcpStream) -> u64 {
         let next_fd = self.next_fd.load(Ordering::Relaxed);
@@ -86,19 +86,22 @@ impl ShardedFdTable {
         self.next_fd.fetch_add(1, Ordering::Relaxed);
         fd
     }
-    
+
     /// Get a mutable reference to a stream
     pub fn get_stream(&self, fd: u64) -> Option<std::net::TcpStream> {
         let shard_index = self.get_shard_index(fd);
         let mut shard = self.shards[shard_index].lock().unwrap();
         shard.streams.remove(&fd)
     }
-    
+
     /// Get a listener (read-only)
     pub fn get_listener(&self, fd: u64) -> Option<TcpListener> {
         let shard_index = self.get_shard_index(fd);
         let shard = self.shards[shard_index].lock().unwrap();
-        shard.listeners.get(&fd).map(|l| l.try_clone().unwrap_or_else(|_| panic!("Failed to clone listener")))
+        shard.listeners.get(&fd).map(|l| {
+            l.try_clone()
+                .unwrap_or_else(|_| panic!("Failed to clone listener"))
+        })
     }
 
     /// Get shard mutex for direct access (for accept loop)
@@ -115,14 +118,14 @@ impl FdTableShard {
             next_fd: 1,
         }
     }
-    
+
     pub fn insert_listener(&mut self, listener: TcpListener) -> u64 {
         let fd = self.next_fd;
         self.next_fd += 1;
         self.listeners.insert(fd, listener);
         fd
     }
-    
+
     pub fn insert_stream(&mut self, stream: std::net::TcpStream) -> u64 {
         let fd = self.next_fd;
         self.next_fd += 1;
@@ -163,57 +166,71 @@ impl AcceptWorker {
             handle: None,
         }
     }
-    
+
     /// Start the worker thread
     fn start(&mut self) {
         let listener_fds = self.listener_fds.clone();
         let shutdown_flag = self.shutdown_flag.clone();
         let worker_id = self.worker_id;
-        
+
         self.handle = Some(thread::spawn(move || {
             Self::worker_loop(worker_id, listener_fds, shutdown_flag);
         }));
     }
-    
+
     /// Worker loop that processes accepts from multiple listeners
-    fn worker_loop(worker_id: usize, listener_fds: Vec<u64>, shutdown_flag: Arc<std::sync::atomic::AtomicBool>) {
+    fn worker_loop(
+        worker_id: usize,
+        listener_fds: Vec<u64>,
+        shutdown_flag: Arc<std::sync::atomic::AtomicBool>,
+    ) {
         let mut out_buffers = vec![[0u64, 0u64]; listener_fds.len()];
-        let mut out_ptrs: Vec<*mut u64> = out_buffers.iter_mut().map(|buf| buf.as_mut_ptr()).collect();
-        
-        eprintln!("AcceptWorker[{}]: Started with {} listeners", worker_id, listener_fds.len());
-        
+        let mut out_ptrs: Vec<*mut u64> =
+            out_buffers.iter_mut().map(|buf| buf.as_mut_ptr()).collect();
+
+        eprintln!(
+            "AcceptWorker[{}]: Started with {} listeners",
+            worker_id,
+            listener_fds.len()
+        );
+
         while !shutdown_flag.load(std::sync::atomic::Ordering::Relaxed) {
             for (i, &listener_fd) in listener_fds.iter().enumerate() {
                 if shutdown_flag.load(std::sync::atomic::Ordering::Relaxed) {
                     break;
                 }
-                
+
                 // Try to accept from this listener
                 let mut table = global_sharded_fd_table();
                 let Some(listener) = table.get_listener(listener_fd) else {
-                    eprintln!("AcceptWorker[{}]: Listener {} not found", worker_id, listener_fd);
+                    eprintln!(
+                        "AcceptWorker[{}]: Listener {} not found",
+                        worker_id, listener_fd
+                    );
                     continue;
                 };
-                
+
                 match listener.try_clone() {
                     Ok(listener_clone) => {
                         match listener_clone.accept() {
                             Ok((stream, _addr)) => {
                                 // Set stream to blocking mode for compatibility
                                 let _ = stream.set_nonblocking(false);
-                                
+
                                 // Insert stream into sharded table
                                 let stream_fd = table.insert_stream(stream);
-                                
+
                                 // Write to output buffer
                                 let out_ptr = out_ptrs[i] as *mut u64;
                                 unsafe {
                                     std::ptr::write(out_ptr, listener_fd);
                                     std::ptr::write(out_ptr.add(1), stream_fd);
                                 }
-                                
-                                eprintln!("AcceptWorker[{}]: Accepted new connection from listener {} -> stream {}", 
-                                         worker_id, listener_fd, stream_fd);
+
+                                eprintln!(
+                                    "AcceptWorker[{}]: Accepted new connection from listener {} -> stream {}",
+                                    worker_id, listener_fd, stream_fd
+                                );
                             }
                             Err(_) => {
                                 // No connection pending, continue
@@ -222,22 +239,26 @@ impl AcceptWorker {
                         }
                     }
                     Err(e) => {
-                        eprintln!("AcceptWorker[{}]: Failed to clone listener {}: {:?}", worker_id, listener_fd, e);
+                        eprintln!(
+                            "AcceptWorker[{}]: Failed to clone listener {}: {:?}",
+                            worker_id, listener_fd, e
+                        );
                     }
                 }
             }
-            
+
             // Yield to other threads
             std::thread::sleep(Duration::from_millis(1));
         }
-        
+
         eprintln!("AcceptWorker[{}]: Shutting down", worker_id);
     }
-    
+
     /// Stop the worker thread
     fn stop(&mut self) {
         if let Some(handle) = self.handle.take() {
-            self.shutdown_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.shutdown_flag
+                .store(true, std::sync::atomic::Ordering::Relaxed);
             let _ = handle.join();
             eprintln!("AcceptWorker[{}]: Stopped", self.worker_id);
         }
@@ -254,33 +275,43 @@ struct WorkerThreadManager {
 
 impl WorkerThreadManager {
     fn new() -> Self {
-        Self { workers: Vec::new() }
+        Self {
+            workers: Vec::new(),
+        }
     }
-    
+
     /// Create and start worker threads with load balancing
     fn create_workers(&mut self, num_workers: usize, all_listener_fds: &[u64]) {
         // Distribute listeners across workers for load balancing
         let mut worker_listener_assignments: Vec<Vec<u64>> = vec![Vec::new(); num_workers];
-        
+
         for (i, &listener_fd) in all_listener_fds.iter().enumerate() {
             // Simple round-robin assignment
             let worker_index = i % num_workers;
             worker_listener_assignments[worker_index].push(listener_fd);
         }
-        
+
         // Create workers with their assigned listeners
         for worker_id in 0..num_workers {
-            let mut worker = AcceptWorker::new(worker_id, worker_listener_assignments[worker_id].clone());
+            let mut worker =
+                AcceptWorker::new(worker_id, worker_listener_assignments[worker_id].clone());
             worker.start();
             self.workers.push(worker);
         }
-        
-        eprintln!("Created {} worker threads with load-balanced listeners", num_workers);
+
+        eprintln!(
+            "Created {} worker threads with load-balanced listeners",
+            num_workers
+        );
         for worker in &self.workers {
-            eprintln!("Worker[{}]: Managing {} listeners", worker.worker_id, worker.listener_fds.len());
+            eprintln!(
+                "Worker[{}]: Managing {} listeners",
+                worker.worker_id,
+                worker.listener_fds.len()
+            );
         }
     }
-    
+
     /// Stop all workers
     fn stop_all(&mut self) {
         for worker in &mut self.workers {
@@ -296,14 +327,21 @@ impl WorkerThreadManager {
 
 /// Multi-threaded bind function that creates multiple SO_REUSEPORT listeners
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_tcp_bind_multithreaded(addr_ptr: *const u8, addr_len: usize, num_listeners: usize) -> u64 {
-    eprintln!("naso_tcp_bind_multithreaded called: addr_len={}, num_listeners={}", addr_len, num_listeners);
-    
+pub extern "C" fn naso_tcp_bind_multithreaded(
+    addr_ptr: *const u8,
+    addr_len: usize,
+    num_listeners: usize,
+) -> u64 {
+    eprintln!(
+        "naso_tcp_bind_multithreaded called: addr_len={}, num_listeners={}",
+        addr_len, num_listeners
+    );
+
     if addr_ptr.is_null() || addr_len == 0 || num_listeners == 0 {
         eprintln!("naso_tcp_bind_multithreaded: Invalid parameters");
         return 0;
     }
-    
+
     let addr_bytes = unsafe { std::slice::from_raw_parts(addr_ptr, addr_len) };
     let addr_str = match std::str::from_utf8(addr_bytes) {
         Ok(s) => s,
@@ -312,9 +350,9 @@ pub extern "C" fn naso_tcp_bind_multithreaded(addr_ptr: *const u8, addr_len: usi
             return 0;
         }
     };
-    
+
     let mut listener_fds = Vec::new();
-    
+
     // Create multiple listeners with SO_REUSEPORT
     for i in 0..num_listeners {
         // Each listener gets a slightly different port to enable load balancing
@@ -330,33 +368,42 @@ pub extern "C" fn naso_tcp_bind_multithreaded(addr_ptr: *const u8, addr_len: usi
                 addr_str.to_string()
             }
         };
-        
+
         match TcpListener::bind(&port) {
             Ok(listener) => {
                 // Enable SO_REUSEPORT for this listener using socket2
                 let socket = Socket::from(listener);
                 if let Err(e) = socket.set_reuse_port(true) {
-                    eprintln!("naso_tcp_bind_multithreaded: set_reuse_port error for port {}: {:?}", port, e);
+                    eprintln!(
+                        "naso_tcp_bind_multithreaded: set_reuse_port error for port {}: {:?}",
+                        port, e
+                    );
                     return 0;
                 }
                 let listener: TcpListener = socket.into();
-                
+
                 let fd = global_sharded_fd_table().insert_listener(listener);
                 listener_fds.push(fd);
-                eprintln!("naso_tcp_bind_multithreaded: Created listener {} with SO_REUSEPORT on port {}", fd, port);
+                eprintln!(
+                    "naso_tcp_bind_multithreaded: Created listener {} with SO_REUSEPORT on port {}",
+                    fd, port
+                );
             }
             Err(e) => {
-                eprintln!("naso_tcp_bind_multithreaded: Failed to bind to port {}: {:?}", port, e);
+                eprintln!(
+                    "naso_tcp_bind_multithreaded: Failed to bind to port {}: {:?}",
+                    port, e
+                );
                 // Continue with remaining listeners even if some fail
             }
         }
     }
-    
+
     if listener_fds.is_empty() {
         eprintln!("naso_tcp_bind_multithreaded: No listeners created successfully");
         return 0;
     }
-    
+
     // Return the first listener fd as the main handle
     // Additional listener fds can be tracked for worker distribution
     listener_fds[0]
@@ -364,36 +411,46 @@ pub extern "C" fn naso_tcp_bind_multithreaded(addr_ptr: *const u8, addr_len: usi
 
 /// Start multi-threaded accept loop with worker threads
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_start_multithreaded_accept(listener_fds_ptr: *const u64, listener_count: usize, num_workers: usize) -> u64 {
-    eprintln!("naso_start_multithreaded_accept called: listener_count={}, num_workers={}", listener_count, num_workers);
-    
+pub extern "C" fn naso_start_multithreaded_accept(
+    listener_fds_ptr: *const u64,
+    listener_count: usize,
+    num_workers: usize,
+) -> u64 {
+    eprintln!(
+        "naso_start_multithreaded_accept called: listener_count={}, num_workers={}",
+        listener_count, num_workers
+    );
+
     if listener_fds_ptr.is_null() || listener_count == 0 || num_workers == 0 {
         eprintln!("naso_start_multithreaded_accept: Invalid parameters");
         return 0;
     }
-    
+
     let listener_fds = unsafe { std::slice::from_raw_parts(listener_fds_ptr, listener_count) };
     let listener_fds_vec: Vec<u64> = listener_fds.to_vec();
-    
+
     // Create worker thread manager
     let mut manager = WorkerThreadManager::new();
     manager.create_workers(num_workers as usize, &listener_fds_vec);
-    
+
     // Store manager in a global static for cleanup
     static mut GLOBAL_MANAGER: Option<WorkerThreadManager> = None;
     unsafe {
         GLOBAL_MANAGER = Some(manager);
     }
-    
-    eprintln!("Started multi-threaded accept loop with {} workers and {} listeners", num_workers, listener_count);
-    1  // Success
+
+    eprintln!(
+        "Started multi-threaded accept loop with {} workers and {} listeners",
+        num_workers, listener_count
+    );
+    1 // Success
 }
 
 /// Stop multi-threaded accept loop
 #[unsafe(no_mangle)]
 pub extern "C" fn naso_stop_multithreaded_accept() {
     eprintln!("naso_stop_multithreaded_accept called");
-    
+
     static GLOBAL_MANAGER: OnceLock<Mutex<Option<WorkerThreadManager>>> = OnceLock::new();
     let manager_lock = GLOBAL_MANAGER.get_or_init(|| Mutex::new(None));
     if let Some(mut manager) = manager_lock.lock().unwrap().take() {
@@ -409,13 +466,13 @@ pub extern "C" fn naso_get_accept_stats() -> u64 {
     let table = global_sharded_fd_table();
     let mut total_listeners = 0;
     let mut total_streams = 0;
-    
+
     for shard in &table.shards {
         let shard_guard = shard.lock().unwrap();
         total_listeners += shard_guard.listeners.len();
         total_streams += shard_guard.streams.len();
     }
-    
+
     // Pack stats into return value (simplified for demo)
     ((total_listeners as u64) << 32) | (total_streams as u64)
 }
@@ -437,7 +494,7 @@ pub extern "C" fn naso_tcp_bind_legacy(addr_ptr: *const u8, addr_len: usize) -> 
             return ResourceID(0);
         }
     };
-    
+
     match std::net::TcpListener::bind(addr_str) {
         Ok(listener) => {
             let table = global_sharded_fd_table();
@@ -459,31 +516,32 @@ pub extern "C" fn naso_tcp_accept_legacy(listener_fd: u64, out: *mut u64) -> u64
         eprintln!("naso_tcp_accept_legacy: null out, returning 0");
         return 0;
     }
-    
+
     let table = global_sharded_fd_table();
     let Some(listener) = table.get_listener(listener_fd) else {
         eprintln!("naso_tcp_accept_legacy: Listener {} not found", listener_fd);
         return 0;
     };
-    
+
     match listener.try_clone() {
-        Ok(listener_clone) => {
-            match listener_clone.accept() {
-                Ok((stream, _addr)) => {
-                    let _ = stream.set_nonblocking(false);
-                    let stream_fd = table.insert_stream(stream);
-                    
-                    unsafe {
-                        std::ptr::write(out, listener_fd);
-                        std::ptr::write(out.add(1), stream_fd);
-                    }
-                    
-                    eprintln!("naso_tcp_accept_legacy: accept success listener={}, stream={}", listener_fd, stream_fd);
-                    1
+        Ok(listener_clone) => match listener_clone.accept() {
+            Ok((stream, _addr)) => {
+                let _ = stream.set_nonblocking(false);
+                let stream_fd = table.insert_stream(stream);
+
+                unsafe {
+                    std::ptr::write(out, listener_fd);
+                    std::ptr::write(out.add(1), stream_fd);
                 }
-                Err(_) => 0
+
+                eprintln!(
+                    "naso_tcp_accept_legacy: accept success listener={}, stream={}",
+                    listener_fd, stream_fd
+                );
+                1
             }
-        }
+            Err(_) => 0,
+        },
         Err(e) => {
             eprintln!("naso_tcp_accept_legacy: clone error: {:?}", e);
             0
@@ -495,7 +553,10 @@ pub extern "C" fn naso_tcp_accept_legacy(listener_fd: u64, out: *mut u64) -> u64
 /// Sets listener to non-blocking and retries with sleep
 #[unsafe(no_mangle)]
 pub extern "C" fn naso_tcp_accept_nonblocking(listener_fd: u64, out: *mut u64) -> u64 {
-    eprintln!("naso_tcp_accept_nonblocking: called for listener_fd={}", listener_fd);
+    eprintln!(
+        "naso_tcp_accept_nonblocking: called for listener_fd={}",
+        listener_fd
+    );
     if out.is_null() {
         eprintln!("naso_tcp_accept_nonblocking: null out, returning 0");
         return 0;
@@ -507,7 +568,10 @@ pub extern "C" fn naso_tcp_accept_nonblocking(listener_fd: u64, out: *mut u64) -
     let mut shard = table.shards[shard_index].lock().unwrap();
     eprintln!("naso_tcp_accept_nonblocking: got shard lock");
     let Some(listener) = shard.listeners.get(&listener_fd) else {
-        eprintln!("naso_tcp_accept_nonblocking: Listener {} not found", listener_fd);
+        eprintln!(
+            "naso_tcp_accept_nonblocking: Listener {} not found",
+            listener_fd
+        );
         return 0;
     };
     eprintln!("naso_tcp_accept_nonblocking: got listener");
@@ -519,7 +583,7 @@ pub extern "C" fn naso_tcp_accept_nonblocking(listener_fd: u64, out: *mut u64) -
             // Set to non-blocking for gVisor compatibility
             let _ = listener_clone.set_nonblocking(true);
             eprintln!("naso_tcp_accept_nonblocking: set non-blocking");
-            
+
             // Try accept in a loop with short sleeps (gVisor needs this)
             for attempt in 0..10 {
                 eprintln!("naso_tcp_accept_nonblocking: attempt {}", attempt);
@@ -529,13 +593,16 @@ pub extern "C" fn naso_tcp_accept_nonblocking(listener_fd: u64, out: *mut u64) -
                         // Keep stream in blocking mode for read/write
                         let _ = stream.set_nonblocking(false);
                         let stream_fd = table.insert_stream(stream);
-                        
+
                         unsafe {
                             std::ptr::write(out, listener_fd);
                             std::ptr::write(out.add(1), stream_fd);
                         }
-                        
-                        eprintln!("naso_tcp_accept_nonblocking: accept success listener={}, stream={}", listener_fd, stream_fd);
+
+                        eprintln!(
+                            "naso_tcp_accept_nonblocking: accept success listener={}, stream={}",
+                            listener_fd, stream_fd
+                        );
                         return 1;
                     }
                     Err(e) => {

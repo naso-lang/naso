@@ -10,6 +10,7 @@
 
 #![allow(clippy::too_many_arguments)]
 
+pub mod blocking;
 pub mod chase_lev;
 pub mod io_driver;
 #[cfg(feature = "io-uring")]
@@ -18,17 +19,19 @@ pub mod metrics;
 pub mod runtime;
 pub mod task;
 pub mod timer;
-pub mod blocking;
 pub mod waker;
 
 // Re-exports for Naso FFI integration
-pub use crate::runtime::{Runtime, RuntimeConfig, RuntimeHandle, GLOBAL_RUNTIME};
-pub use crate::task::{Task, TaskId, JoinHandle, NJoinHandle, spawn, spawn_blocking, NFuture, FutureWrap, NSender, NReceiver, nchannel};
-pub use crate::timer::{sleep, sleep_ms, TimerWheel};
-pub use crate::io_driver::{IoDriver, IoDriverHandle, TcpListener, TcpStream};
 pub use crate::blocking::BlockingPool;
-pub use crate::metrics::{RuntimeMetrics, WorkerMetrics, WorkerMetricsSnapshot, TaskMetrics};
-pub use crate::waker::{yield_now};
+pub use crate::io_driver::{IoDriver, IoDriverHandle, TcpListener, TcpStream};
+pub use crate::metrics::{RuntimeMetrics, TaskMetrics, WorkerMetrics, WorkerMetricsSnapshot};
+pub use crate::runtime::{GLOBAL_RUNTIME, Runtime, RuntimeConfig, RuntimeHandle};
+pub use crate::task::{
+    FutureWrap, JoinHandle, NFuture, NJoinHandle, NReceiver, NSender, Task, TaskId, nchannel,
+    spawn, spawn_blocking,
+};
+pub use crate::timer::{TimerWheel, sleep, sleep_ms};
+pub use crate::waker::yield_now;
 
 // FFI-compatible types
 use std::ffi::c_void;

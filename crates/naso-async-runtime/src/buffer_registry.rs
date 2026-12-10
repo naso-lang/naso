@@ -7,8 +7,8 @@
 //! access buffers from the epoll thread and Naso FFI thread in a controlled way.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 /// A registered buffer with its metadata
 struct RegisteredBuffer {
@@ -46,7 +46,14 @@ impl BufferRegistry {
     /// Register a new buffer and return its index
     fn register(&mut self, ptr: *mut u8, len: usize) -> u32 {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        self.buffers.insert(id, RegisteredBuffer { ptr, len, ref_count: 1 });
+        self.buffers.insert(
+            id,
+            RegisteredBuffer {
+                ptr,
+                len,
+                ref_count: 1,
+            },
+        );
         id
     }
 
@@ -98,7 +105,8 @@ pub fn get_buffer(id: u32) -> Option<(*mut u8, usize)> {
 /// Get a mutable buffer slice by index
 pub fn get_buffer_mut(id: u32) -> Option<&'static mut [u8]> {
     let mut reg = registry().lock().unwrap();
-    reg.get_mut(id).map(|b| unsafe { std::slice::from_raw_parts_mut(b.ptr, b.len) })
+    reg.get_mut(id)
+        .map(|b| unsafe { std::slice::from_raw_parts_mut(b.ptr, b.len) })
 }
 
 /// Unregister a buffer

@@ -5,14 +5,16 @@
 //! further optimization. It leverages the QTT (Qualified Type Theory) system
 //! and effect tracking to prove devirtualization safety.
 
-use crate::ast::{Type, TypeKind, Quantity, Mutability};
+use crate::ast::{Mutability, Quantity, Type, TypeKind};
 use crate::codegen::error::{CodegenError, CodegenResult};
 use crate::codegen::llvm::module_builder::LLVMModuleBuilder;
-use crate::ir::pir_types::{PirModule, PirFunction, PirExpr, ParamKind, FunctionParam, FnReturn, QuantityMap};
 use crate::ir::access_relation::AccessRelations;
-use crate::ir::schedule_tree::{ScheduleTree, ScheduleNode, StmtId};
 use crate::ir::affine_domain::AffineDomain;
-use crate::typecheck::effects::{EffectKind, EffectEnv};
+use crate::ir::pir_types::{
+    FnReturn, FunctionParam, ParamKind, PirExpr, PirFunction, PirModule, QuantityMap,
+};
+use crate::ir::schedule_tree::{ScheduleNode, ScheduleTree, StmtId};
+use crate::typecheck::effects::{EffectEnv, EffectKind};
 use crate::typecheck::type_env::TypeEnv;
 use inkwell::module::Module as LlvmModule;
 use inkwell::types::{BasicTypeEnum, FunctionType, StructType};
@@ -195,9 +197,12 @@ impl DevirtualizationPass {
     /// Phase 2: Find all dyn Trait usage sites
     fn find_dyn_trait_usage(&mut self) -> CodegenResult<()> {
         // Collect function names and statement references first to avoid borrow issues
-        let function_data: Vec<_> = self.module.functions.iter().map(|f| {
-            (f.name.clone(), f.statements.clone())
-        }).collect();
+        let function_data: Vec<_> = self
+            .module
+            .functions
+            .iter()
+            .map(|f| (f.name.clone(), f.statements.clone()))
+            .collect();
         for (func_name, statements) in function_data {
             self.find_dyn_trait_in_statements(&func_name, &statements)?;
         }
@@ -205,7 +210,11 @@ impl DevirtualizationPass {
     }
 
     /// Find dyn Trait usage in function statements
-    fn find_dyn_trait_in_statements(&mut self, func_name: &str, statements: &[crate::ir::pir_types::PirStatement]) -> CodegenResult<()> {
+    fn find_dyn_trait_in_statements(
+        &mut self,
+        func_name: &str,
+        statements: &[crate::ir::pir_types::PirStatement],
+    ) -> CodegenResult<()> {
         for stmt in statements {
             self.walk_expr_for_dyn_trait(func_name, &stmt.body)?;
         }
@@ -220,11 +229,18 @@ impl DevirtualizationPass {
                 if let Some(trait_name) = self.extract_trait_from_call(name) {
                     // Find the receiver (first arg for method calls)
                     if let Some(receiver) = args.first() {
-                        let implementors = self.trait_implementors.get(&trait_name).cloned().unwrap_or_default();
-                        let is_exhaustive = !implementors.is_empty() && self.is_closed_world(&trait_name);
+                        let implementors = self
+                            .trait_implementors
+                            .get(&trait_name)
+                            .cloned()
+                            .unwrap_or_default();
+                        let is_exhaustive =
+                            !implementors.is_empty() && self.is_closed_world(&trait_name);
 
                         let effect_kind = EffectKind::Custom(trait_name.clone());
-                        let effects = self.effect_env.get_effect(&effect_kind)
+                        let effects = self
+                            .effect_env
+                            .get_effect(&effect_kind)
                             .map(|_| vec![effect_kind])
                             .unwrap_or_default();
 
@@ -248,8 +264,13 @@ impl DevirtualizationPass {
                 // Check if base is a dyn Trait
                 let trait_name_opt = Self::get_trait_of_expr_static(base);
                 if let Some(trait_name) = trait_name_opt {
-                    let implementors = self.trait_implementors.get(&trait_name).cloned().unwrap_or_default();
-                    let is_exhaustive = !implementors.is_empty() && self.is_closed_world(&trait_name);
+                    let implementors = self
+                        .trait_implementors
+                        .get(&trait_name)
+                        .cloned()
+                        .unwrap_or_default();
+                    let is_exhaustive =
+                        !implementors.is_empty() && self.is_closed_world(&trait_name);
 
                     self.result.candidates.push(DevirtualizationCandidate {
                         function_name: func_name.to_string(),
@@ -268,7 +289,11 @@ impl DevirtualizationPass {
                 self.walk_expr_for_dyn_trait(func_name, value)?;
                 self.walk_expr_for_dyn_trait(func_name, body)?;
             }
-            PirExpr::If { cond, then_branch, else_branch } => {
+            PirExpr::If {
+                cond,
+                then_branch,
+                else_branch,
+            } => {
                 self.walk_expr_for_dyn_trait(func_name, cond)?;
                 self.walk_expr_for_dyn_trait(func_name, then_branch)?;
                 self.walk_expr_for_dyn_trait(func_name, else_branch)?;
@@ -329,7 +354,12 @@ impl DevirtualizationPass {
         if let Some(idx) = callee.find("::") {
             let trait_part = &callee[..idx];
             // Heuristic: if it looks like a trait name (PascalCase, not a function)
-            if trait_part.chars().next().map(|c| c.is_uppercase()).unwrap_or(false) {
+            if trait_part
+                .chars()
+                .next()
+                .map(|c| c.is_uppercase())
+                .unwrap_or(false)
+            {
                 return Some(trait_part.to_string());
             }
         }
@@ -380,19 +410,31 @@ impl DevirtualizationPass {
         // In Naso, traits can be marked as `sealed` or `final` for closed world
         // Or we can check if the trait is defined in the current crate (not extern)
         // For now, assume true if we found at least one implementor
-        self.trait_implementors.get(trait_name).map(|v| !v.is_empty()).unwrap_or(false)
+        self.trait_implementors
+            .get(trait_name)
+            .map(|v| !v.is_empty())
+            .unwrap_or(false)
     }
 
     /// Phase 3: Analyze candidates for devirtualization viability
     fn analyze_candidates(&mut self) -> CodegenResult<()> {
         // Collect candidate data first to avoid borrow issues
-        let candidates_data: Vec<_> = self.result.candidates.iter().map(|c| (
-            c.is_exhaustive,
-            c.concrete_implementors.clone(),
-            c.effects.clone(),
-        )).collect();
-        
-        for (i, (is_exhaustive, concrete_implementors, effects)) in candidates_data.into_iter().enumerate() {
+        let candidates_data: Vec<_> = self
+            .result
+            .candidates
+            .iter()
+            .map(|c| {
+                (
+                    c.is_exhaustive,
+                    c.concrete_implementors.clone(),
+                    c.effects.clone(),
+                )
+            })
+            .collect();
+
+        for (i, (is_exhaustive, concrete_implementors, effects)) in
+            candidates_data.into_iter().enumerate()
+        {
             // A candidate is devirtualizable if:
             // 1. All implementors are known (exhaustive)
             // 2. No effect conflicts at call site
@@ -407,7 +449,7 @@ impl DevirtualizationPass {
                 is_exhaustive,
                 effects,
             };
-            
+
             let can_devirtualize = is_exhaustive
                 && !temp_candidate.concrete_implementors.is_empty()
                 && self.check_effect_compatibility(&temp_candidate);
@@ -427,7 +469,10 @@ impl DevirtualizationPass {
         // - No effect that requires dynamic dispatch (e.g., plugin loading)
 
         // For now, allow if no conflicting effects
-        !candidate.effects.iter().any(|e| matches!(e, EffectKind::Custom(name) if name.contains("dynamic")))
+        !candidate
+            .effects
+            .iter()
+            .any(|e| matches!(e, EffectKind::Custom(name) if name.contains("dynamic")))
     }
 
     /// Phase 4: Generate concrete vtables
@@ -437,8 +482,10 @@ impl DevirtualizationPass {
                 for impl_type in &candidate.concrete_implementors {
                     let vtable_key = format!("{}::{}", candidate.trait_name, impl_type);
                     if !self.concrete_vtables.contains_key(&vtable_key) {
-                        let vtable = self.build_concrete_vtable(&candidate.trait_name, impl_type)?;
-                        self.concrete_vtables.insert(vtable_key.clone(), vtable.clone());
+                        let vtable =
+                            self.build_concrete_vtable(&candidate.trait_name, impl_type)?;
+                        self.concrete_vtables
+                            .insert(vtable_key.clone(), vtable.clone());
                         self.result.vtables.push(vtable);
                     }
                 }
@@ -448,7 +495,11 @@ impl DevirtualizationPass {
     }
 
     /// Build a concrete vtable for a trait implementation
-    fn build_concrete_vtable(&self, trait_name: &str, concrete_type: &str) -> CodegenResult<ConcreteVTable> {
+    fn build_concrete_vtable(
+        &self,
+        trait_name: &str,
+        concrete_type: &str,
+    ) -> CodegenResult<ConcreteVTable> {
         // In a real implementation, this would:
         // 1. Get the trait definition (methods and signatures)
         // 2. Find the concrete implementations for each method
@@ -535,7 +586,12 @@ impl DevirtualizationResult {
             total_candidates: self.candidates.len(),
             devirtualized: self.devirtualized_calls,
             remaining_dynamic: self.remaining_dynamic_calls,
-            traits_analyzed: self.candidates.iter().map(|c| c.trait_name.clone()).collect::<HashSet<_>>().len(),
+            traits_analyzed: self
+                .candidates
+                .iter()
+                .map(|c| c.trait_name.clone())
+                .collect::<HashSet<_>>()
+                .len(),
             concrete_vtables_generated: self.vtables.len(),
         }
     }
@@ -548,7 +604,10 @@ impl DevirtualizationResult {
         println!("Call sites found: {}", stats.total_candidates);
         println!("Devirtualized: {}", stats.devirtualized);
         println!("Remaining dynamic: {}", stats.remaining_dynamic);
-        println!("Concrete vtables generated: {}", stats.concrete_vtables_generated);
+        println!(
+            "Concrete vtables generated: {}",
+            stats.concrete_vtables_generated
+        );
         println!();
 
         for candidate in &self.candidates {
@@ -557,12 +616,14 @@ impl DevirtualizationResult {
             } else {
                 "✗ DYNAMIC"
             };
-            println!("  {} {}::{}: {} implementors {:?}", 
-                status, 
-                candidate.function_name, 
+            println!(
+                "  {} {}::{}: {} implementors {:?}",
+                status,
+                candidate.function_name,
                 candidate.trait_name,
                 candidate.concrete_implementors.len(),
-                candidate.concrete_implementors);
+                candidate.concrete_implementors
+            );
         }
     }
 }
@@ -570,13 +631,15 @@ impl DevirtualizationResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::pir_types::{PirModule, PirFunction, PirExpr, PirStatement, FnReturn};
-    use crate::ir::{ScheduleTree, ScheduleNode, StmtId, AffineDomain, AccessRelations, QuantityMap};
-    use crate::ast::{Type, TypeKind, Span, Quantity, Mutability};
+    use crate::ast::{Mutability, Quantity, Span, Type, TypeKind};
+    use crate::ir::pir_types::{FnReturn, PirExpr, PirFunction, PirModule, PirStatement};
+    use crate::ir::{
+        AccessRelations, AffineDomain, QuantityMap, ScheduleNode, ScheduleTree, StmtId,
+    };
 
     fn make_test_module() -> PirModule {
         let mut module = PirModule::default();
-        
+
         // Add a trait implementation function
         let impl_fn = PirFunction {
             name: "impl_MyTrait_MyType_do_work".to_string(),
@@ -632,7 +695,7 @@ mod tests {
         let module = make_test_module();
         let effect_env = EffectEnv::new();
         let type_env = TypeEnv::new();
-        
+
         let pass = DevirtualizationPass::new(module, effect_env, type_env);
         assert!(pass.result.candidates.is_empty()); // Not run yet
     }
@@ -642,10 +705,10 @@ mod tests {
         let module = make_test_module();
         let effect_env = EffectEnv::new();
         let type_env = TypeEnv::new();
-        
+
         let mut pass = DevirtualizationPass::new(module, effect_env, type_env);
         let result = pass.run().expect("devirtualization should run");
-        
+
         // Should find the trait implementation
         assert!(!pass.trait_implementors.is_empty());
         assert!(pass.trait_implementors.contains_key("MyTrait"));
@@ -657,10 +720,10 @@ mod tests {
         let module = make_test_module();
         let effect_env = EffectEnv::new();
         let type_env = TypeEnv::new();
-        
+
         let mut pass = DevirtualizationPass::new(module, effect_env, type_env);
         let _result = pass.run().expect("devirtualization should run");
-        
+
         // Should detect the dyn Trait call site
         // Note: This test is limited because walk_expr_for_dyn_trait is simplified
     }
@@ -670,10 +733,10 @@ mod tests {
         let module = make_test_module();
         let effect_env = EffectEnv::new();
         let type_env = TypeEnv::new();
-        
+
         let mut pass = DevirtualizationPass::new(module, effect_env, type_env);
         let _result = pass.run().expect("devirtualization should run");
-        
+
         // Vtable generation would happen for exhaustive traits
     }
 
@@ -682,10 +745,10 @@ mod tests {
         let module = make_test_module();
         let effect_env = EffectEnv::new();
         let type_env = TypeEnv::new();
-        
+
         let mut pass = DevirtualizationPass::new(module, effect_env, type_env);
         let _result = pass.run().expect("devirtualization should run");
-        
+
         let stats = pass.result().stats();
         assert_eq!(stats.traits_analyzed, 1); // MyTrait
     }

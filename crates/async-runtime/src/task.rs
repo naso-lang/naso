@@ -2,14 +2,14 @@
 //!
 //! Provides task creation, execution, joining, and cancellation.
 
-use std::future::Future;
-use std::pin::Pin;
-use std::sync::{Arc, Mutex, OnceLock};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
-use std::thread::JoinHandle as StdJoinHandle;
 use crossbeam::channel::{self, Receiver, Sender, TryRecvError};
 use parking_lot::Mutex as ParkingMutex;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
+use std::thread::JoinHandle as StdJoinHandle;
 
 /// Unique task ID generator
 static TASK_ID_COUNTER: AtomicUsize = AtomicUsize::new(1);
@@ -252,7 +252,9 @@ impl<T> NFuture<T> {
 
 impl<T> Clone for NFuture<T> {
     fn clone(&self) -> Self {
-        Self { inner: self.inner.clone() }
+        Self {
+            inner: self.inner.clone(),
+        }
     }
 }
 
@@ -339,14 +341,14 @@ mod tests {
 
     #[test]
     fn test_task_creation() {
-        let (task, _rx) = Task::new(async { });
+        let (task, _rx) = Task::new(async {});
         assert_eq!(task.state(), TaskState::Runnable);
         assert!(!task.is_completed());
     }
 
     #[test]
     fn test_task_poll() {
-        let (task, _rx) = Task::new(async { });
+        let (task, _rx) = Task::new(async {});
         let waker = futures::task::noop_waker();
         let mut cx = Context::from_waker(&waker);
         let result = task.poll(&mut cx);
@@ -356,7 +358,7 @@ mod tests {
 
     #[test]
     fn test_task_cancel() {
-        let (task, _rx) = Task::new(async { });
+        let (task, _rx) = Task::new(async {});
         task.cancel();
         assert!(task.is_cancelled());
         assert_eq!(task.state(), TaskState::Cancelled);

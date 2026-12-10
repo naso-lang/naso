@@ -53,7 +53,7 @@ pub fn inverse_of(gate: Gate) -> Gate {
         Gate::Ccx => Gate::Ccx,
         Gate::Swap => Gate::Swap,
         Gate::Iswap => Gate::IswapDag,
-            Gate::IswapDag => Gate::Iswap,
+        Gate::IswapDag => Gate::Iswap,
         Gate::Cswap => Gate::Cswap,
 
         // NOT self-inverse. Sdg is its own inverse and is not S.
@@ -88,7 +88,12 @@ pub fn apply_toffoli(state: &StateVector, c1: usize, c2: usize, target: usize) -
 
 /// Apply the Fredkin gate (controlled-SWAP).
 /// Swaps target1 and target2 when control is |1>.
-pub fn apply_cswap(state: &StateVector, control: usize, target1: usize, target2: usize) -> StateVector {
+pub fn apply_cswap(
+    state: &StateVector,
+    control: usize,
+    target1: usize,
+    target2: usize,
+) -> StateVector {
     state.apply_cswap(control, target1, target2)
 }
 

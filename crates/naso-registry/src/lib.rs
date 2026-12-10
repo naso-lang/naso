@@ -13,11 +13,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::{
-    extract::{Path, Query, State, Multipart},
+    Router,
+    extract::{Multipart, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Json},
-    routing::{get, post, put, delete},
-    Router,
+    routing::{delete, get, post, put},
 };
 use blake3;
 use chrono::{DateTime, Utc};
@@ -29,23 +29,23 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 use thiserror::Error;
 use tokio::sync::broadcast;
-use tracing::{info, warn, error, instrument};
+use tracing::{error, info, instrument, warn};
 use uuid::Uuid;
 
-pub mod models;
-pub mod storage;
-pub mod resolver;
-pub mod auth;
 pub mod audit;
-pub mod mirror;
+pub mod auth;
 pub mod metrics_registry;
+pub mod mirror;
+pub mod models;
+pub mod resolver;
+pub mod storage;
 
-use models::*;
-use storage::*;
-use resolver::*;
-use auth::*;
 use audit::*;
+use auth::*;
 use mirror::*;
+use models::*;
+use resolver::*;
+use storage::*;
 
 #[derive(Error, Debug)]
 pub enum RegistryError {
@@ -82,7 +82,10 @@ impl IntoResponse for RegistryError {
             RegistryError::AuthFailed(_) => (StatusCode::UNAUTHORIZED, self.to_string()),
             RegistryError::AuthDenied(_) => (StatusCode::FORBIDDEN, self.to_string()),
             RegistryError::Validation(_) => (StatusCode::BAD_REQUEST, self.to_string()),
-            _ => (StatusCode::INTERNAL_SERVER_ERROR, "Internal server error".to_string()),
+            _ => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Internal server error".to_string(),
+            ),
         };
         (status, Json(ErrorResponse { error: message })).into_response()
     }
@@ -148,10 +151,22 @@ pub fn create_router(state: RegistryState) -> Router {
         .route("/v1/packages/:name", delete(delete_package))
         .route("/v1/packages/:name/versions", get(list_versions))
         .route("/v1/packages/:name/versions/:version", get(get_version))
-        .route("/v1/packages/:name/versions/:version", delete(delete_version))
-        .route("/v1/packages/:name/versions/:version/download", get(download_package))
-        .route("/v1/packages/:name/versions/:version/yank", put(yank_version))
-        .route("/v1/packages/:name/versions/:version/unyank", put(unyank_version))
+        .route(
+            "/v1/packages/:name/versions/:version",
+            delete(delete_version),
+        )
+        .route(
+            "/v1/packages/:name/versions/:version/download",
+            get(download_package),
+        )
+        .route(
+            "/v1/packages/:name/versions/:version/yank",
+            put(yank_version),
+        )
+        .route(
+            "/v1/packages/:name/versions/:version/unyank",
+            put(unyank_version),
+        )
         // Dependency resolution
         .route("/v1/resolve", post(resolve_dependencies))
         .route("/v1/resolve/lock", post(generate_lockfile))
@@ -160,9 +175,15 @@ pub fn create_router(state: RegistryState) -> Router {
         .route("/v1/packages/:name/dependents", get(get_dependents))
         .route("/v1/packages/:name/dependencies", get(get_dependencies))
         // Security and trust
-        .route("/v1/packages/:name/versions/:version/verify", get(verify_package))
+        .route(
+            "/v1/packages/:name/versions/:version/verify",
+            get(verify_package),
+        )
         .route("/v1/packages/:name/versions/:version/sbom", get(get_sbom))
-        .route("/v1/packages/:name/versions/:version/attestation", get(get_attestation))
+        .route(
+            "/v1/packages/:name/versions/:version/attestation",
+            get(get_attestation),
+        )
         // Publishing auth
         .route("/v1/auth/token", post(create_token))
         .route("/v1/auth/verify", post(verify_token))
@@ -185,7 +206,10 @@ async fn list_packages(
     State(state): State<RegistryState>,
     Query(params): Query<ListParams>,
 ) -> Result<Json<PackageListResponse>, RegistryError> {
-    let packages = state.storage.list_packages(params.limit, params.offset).await?;
+    let packages = state
+        .storage
+        .list_packages(params.limit, params.offset)
+        .await?;
     let total = state.storage.count_packages().await?;
     Ok(Json(PackageListResponse { packages, total }))
 }
@@ -198,48 +222,51 @@ async fn publish_package(
 ) -> Result<Json<PublishResponse>, RegistryError> {
     // Authenticate publisher
     let publisher = state.auth.authenticate_publish(&headers).await?;
-    
+
     // Parse multipart form
     let (manifest, package_data, signature, sbom) = parse_publish_multipart(multipart).await?;
-    
+
     // Validate package
     validate_package(&manifest, &package_data, &state.config).await?;
-    
+
     // Verify signature if required
     if state.config.require_signed {
-        state.auth.verify_signature(&manifest, &signature, &publisher).await?;
+        state
+            .auth
+            .verify_signature(&manifest, &signature, &publisher)
+            .await?;
     }
-    
+
     // Check SBOM requirement
     if state.config.sbom_required && sbom.is_none() {
         return Err(RegistryError::Validation("SBOM required".into()));
     }
-    
+
     // Store package
-    let version = state.storage.store_package(
-        &manifest,
-        &package_data,
-        signature,
-        sbom,
-        &publisher,
-    ).await?;
-    
+    let version = state
+        .storage
+        .store_package(&manifest, &package_data, signature, sbom, &publisher)
+        .await?;
+
     // Audit log
-    state.audit.log(PublishEvent {
-        package: manifest.name.clone(),
-        version: manifest.version.clone(),
-        publisher: publisher.id,
-        timestamp: Utc::now(),
-    }).await;
-    
+    state
+        .audit
+        .log(PublishEvent {
+            package: manifest.name.clone(),
+            version: manifest.version.clone(),
+            publisher: publisher.id,
+            timestamp: Utc::now(),
+        })
+        .await;
+
     // Invalidate cache
     state.cache.write().pop(&manifest.name, None);
-    
+
     // Trigger mirror sync
     if state.config.enable_mirrors {
         state.mirror_manager.trigger_sync(&manifest.name).await;
     }
-    
+
     Ok(Json(PublishResponse { version }))
 }
 
@@ -254,18 +281,24 @@ async fn get_package(
             return Ok(Json(cached.package.clone()));
         }
     }
-    
-    let package = state.storage.get_package(&name).await?
+
+    let package = state
+        .storage
+        .get_package(&name)
+        .await?
         .ok_or_else(|| RegistryError::NotFound(name))?;
-    
+
     // Update cache
     let versions = state.storage.list_versions(&name).await?;
-    state.cache.write().put(name.clone(), CachedPackage {
-        package: package.clone(),
-        versions,
-        fetched_at: Utc::now(),
-    });
-    
+    state.cache.write().put(
+        name.clone(),
+        CachedPackage {
+            package: package.clone(),
+            versions,
+            fetched_at: Utc::now(),
+        },
+    );
+
     Ok(Json(package))
 }
 
@@ -277,7 +310,14 @@ async fn delete_package(
 ) -> Result<StatusCode, RegistryError> {
     let publisher = state.auth.authenticate_admin(&headers).await?;
     state.storage.delete_package(&name).await?;
-    state.audit.log(DeleteEvent { package: name, admin: publisher.id, timestamp: Utc::now() }).await;
+    state
+        .audit
+        .log(DeleteEvent {
+            package: name,
+            admin: publisher.id,
+            timestamp: Utc::now(),
+        })
+        .await;
     state.cache.write().pop(&name, None);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -288,7 +328,10 @@ async fn list_versions(
     Path(name): Path<String>,
     Query(params): Query<ListParams>,
 ) -> Result<Json<VersionListResponse>, RegistryError> {
-    let versions = state.storage.list_versions_paginated(&name, params.limit, params.offset).await?;
+    let versions = state
+        .storage
+        .list_versions_paginated(&name, params.limit, params.offset)
+        .await?;
     Ok(Json(VersionListResponse { versions }))
 }
 
@@ -297,7 +340,10 @@ async fn get_version(
     State(state): State<RegistryState>,
     Path((name, version)): Path<(String, String)>,
 ) -> Result<Json<PackageVersion>, RegistryError> {
-    let version = state.storage.get_version(&name, &version).await?
+    let version = state
+        .storage
+        .get_version(&name, &version)
+        .await?
         .ok_or_else(|| RegistryError::NotFound(format!("{}@{}", name, version)))?;
     Ok(Json(version))
 }
@@ -310,7 +356,15 @@ async fn delete_version(
 ) -> Result<StatusCode, RegistryError> {
     let publisher = state.auth.authenticate_admin(&headers).await?;
     state.storage.delete_version(&name, &version).await?;
-    state.audit.log(DeleteVersionEvent { package: name, version, admin: publisher.id, timestamp: Utc::now() }).await;
+    state
+        .audit
+        .log(DeleteVersionEvent {
+            package: name,
+            version,
+            admin: publisher.id,
+            timestamp: Utc::now(),
+        })
+        .await;
     state.cache.write().pop(&name, None);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -320,14 +374,22 @@ async fn download_package(
     State(state): State<RegistryState>,
     Path((name, version)): Path<(String, String)>,
 ) -> Result<impl IntoResponse, RegistryError> {
-    let (data, checksum) = state.storage.download_package(&name, &version).await?
+    let (data, checksum) = state
+        .storage
+        .download_package(&name, &version)
+        .await?
         .ok_or_else(|| RegistryError::NotFound(format!("{}@{}", name, version)))?;
-    
+
     let mut headers = HeaderMap::new();
     headers.insert("Content-Type", "application/octet-stream".parse().unwrap());
     headers.insert("X-Checksum-Blake3", checksum.parse().unwrap());
-    headers.insert("Content-Disposition", format!("attachment; filename=\"{}-{}.tar.gz\"", name, version).parse().unwrap());
-    
+    headers.insert(
+        "Content-Disposition",
+        format!("attachment; filename=\"{}-{}.tar.gz\"", name, version)
+            .parse()
+            .unwrap(),
+    );
+
     Ok((headers, data))
 }
 
@@ -339,7 +401,15 @@ async fn yank_version(
 ) -> Result<StatusCode, RegistryError> {
     let publisher = state.auth.authenticate_publish(&headers).await?;
     state.storage.yank_version(&name, &version).await?;
-    state.audit.log(YankEvent { package: name, version, publisher: publisher.id, timestamp: Utc::now() }).await;
+    state
+        .audit
+        .log(YankEvent {
+            package: name,
+            version,
+            publisher: publisher.id,
+            timestamp: Utc::now(),
+        })
+        .await;
     state.cache.write().pop(&name, None);
     Ok(StatusCode::OK)
 }
@@ -352,7 +422,15 @@ async fn unyank_version(
 ) -> Result<StatusCode, RegistryError> {
     let publisher = state.auth.authenticate_publish(&headers).await?;
     state.storage.unyank_version(&name, &version).await?;
-    state.audit.log(UnyankEvent { package: name, version, publisher: publisher.id, timestamp: Utc::now() }).await;
+    state
+        .audit
+        .log(UnyankEvent {
+            package: name,
+            version,
+            publisher: publisher.id,
+            timestamp: Utc::now(),
+        })
+        .await;
     state.cache.write().pop(&name, None);
     Ok(StatusCode::OK)
 }
@@ -366,7 +444,10 @@ async fn resolve_dependencies(
     State(state): State<RegistryState>,
     Json(request): Json<ResolveRequest>,
 ) -> Result<Json<ResolveResponse>, RegistryError> {
-    let resolution = state.resolver.resolve(&request.requirements, request.constraints).await?;
+    let resolution = state
+        .resolver
+        .resolve(&request.requirements, request.constraints)
+        .await?;
     Ok(Json(resolution))
 }
 
@@ -375,7 +456,10 @@ async fn generate_lockfile(
     State(state): State<RegistryState>,
     Json(request): Json<LockfileRequest>,
 ) -> Result<Json<LockfileResponse>, RegistryError> {
-    let lockfile = state.resolver.generate_lockfile(&request.requirements).await?;
+    let lockfile = state
+        .resolver
+        .generate_lockfile(&request.requirements)
+        .await?;
     Ok(Json(LockfileResponse { lockfile }))
 }
 
@@ -388,7 +472,10 @@ async fn search_packages(
     State(state): State<RegistryState>,
     Query(params): Query<SearchParams>,
 ) -> Result<Json<SearchResponse>, RegistryError> {
-    let results = state.storage.search(&params.query, params.limit, params.offset).await?;
+    let results = state
+        .storage
+        .search(&params.query, params.limit, params.offset)
+        .await?;
     Ok(Json(SearchResponse { results }))
 }
 
@@ -430,7 +517,10 @@ async fn get_sbom(
     State(state): State<RegistryState>,
     Path((name, version)): Path<(String, String)>,
 ) -> Result<Json<SBOM>, RegistryError> {
-    let sbom = state.storage.get_sbom(&name, &version).await?
+    let sbom = state
+        .storage
+        .get_sbom(&name, &version)
+        .await?
         .ok_or_else(|| RegistryError::NotFound("SBOM not found".into()))?;
     Ok(Json(sbom))
 }
@@ -440,7 +530,10 @@ async fn get_attestation(
     State(state): State<RegistryState>,
     Path((name, version)): Path<(String, String)>,
 ) -> Result<Json<Attestation>, RegistryError> {
-    let attestation = state.storage.get_attestation(&name, &version).await?
+    let attestation = state
+        .storage
+        .get_attestation(&name, &version)
+        .await?
         .ok_or_else(|| RegistryError::NotFound("Attestation not found".into()))?;
     Ok(Json(attestation))
 }
@@ -524,7 +617,7 @@ async fn parse_publish_multipart(
     let mut package_data = Vec::new();
     let mut signature = None;
     let mut sbom = None;
-    
+
     while let Some(field) = multipart.next_field().await? {
         let name = field.name().unwrap_or("").to_string();
         match name.as_str() {
@@ -545,8 +638,13 @@ async fn parse_publish_multipart(
             _ => {}
         }
     }
-    
-    Ok((manifest.ok_or(RegistryError::InvalidPackage("Missing manifest".into()))?, package_data, signature, sbom))
+
+    Ok((
+        manifest.ok_or(RegistryError::InvalidPackage("Missing manifest".into()))?,
+        package_data,
+        signature,
+        sbom,
+    ))
 }
 
 async fn validate_package(
@@ -556,24 +654,31 @@ async fn validate_package(
 ) -> Result<(), RegistryError> {
     // Size check
     if data.len() > config.max_package_size {
-        return Err(RegistryError::Validation(format!("Package too large: {} bytes", data.len())));
+        return Err(RegistryError::Validation(format!(
+            "Package too large: {} bytes",
+            data.len()
+        )));
     }
-    
+
     // Name validation
-    if !manifest.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    if !manifest
+        .name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
         return Err(RegistryError::Validation("Invalid package name".into()));
     }
-    
+
     // Version validation
     Version::parse(&manifest.version)
         .map_err(|e| RegistryError::Validation(format!("Invalid version: {}", e)))?;
-    
+
     // Checksum verification
     let computed = blake3::hash(data);
     if manifest.checksum != computed.to_hex().to_string() {
         return Err(RegistryError::Validation("Checksum mismatch".into()));
     }
-    
+
     Ok(())
 }
 
@@ -707,7 +812,7 @@ struct AdminStats {
 pub async fn run_server(config: RegistryConfig, db_url: &str) -> Result<(), RegistryError> {
     let db = PgPool::connect(db_url).await?;
     sqlx::migrate!("./migrations").run(&db).await?;
-    
+
     let storage = Arc::new(PostgresStorage::new(db.clone()));
     let resolver = Arc::new(DependencyResolver::new(storage.clone()));
     let auth = Arc::new(AuthManager::new(db.clone()));
@@ -716,7 +821,7 @@ pub async fn run_server(config: RegistryConfig, db_url: &str) -> Result<(), Regi
     let cache = Arc::new(RwLock::new(LruCache::new(10000)));
     let metrics_registry = metrics_registry::create();
     let (shutdown_tx, _) = broadcast::channel(1);
-    
+
     let state = RegistryState {
         db,
         storage,
@@ -728,12 +833,12 @@ pub async fn run_server(config: RegistryConfig, db_url: &str) -> Result<(), Regi
         config,
         shutdown_tx,
     };
-    
+
     let app = create_router(state);
-    
+
     let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await?;
     info!("Registry server listening on {}", listener.local_addr()?);
-    
+
     axum::serve(listener, app).await?;
     Ok(())
 }

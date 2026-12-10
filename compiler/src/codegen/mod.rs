@@ -25,27 +25,33 @@ pub mod wgsl_straight;
 #[cfg(feature = "cranelift")]
 pub mod cranelift;
 #[cfg(feature = "llvm")]
+pub mod distributed;
+#[cfg(feature = "llvm")]
+pub mod ffi_integration;
+#[cfg(feature = "llvm")]
 pub mod llvm;
 #[cfg(feature = "llvm")]
 pub mod qir;
 #[cfg(feature = "llvm")]
-pub mod ffi_integration;
-#[cfg(feature = "llvm")]
-pub mod wasm_gc;
-#[cfg(feature = "llvm")]
 pub mod wasm_component;
 #[cfg(feature = "llvm")]
-pub mod distributed;
+pub mod wasm_gc;
 
 use crate::ir::pir_types::PirModule;
 
 pub use abi::{QuantityAwareType, lower_pir_module_types, lower_pir_type};
-pub use async_lowering::{AsyncFunctionInfo, AsyncState, await_point_lowering, lower_async_function, state_machine_gen};
+pub use async_lowering::{
+    AsyncFunctionInfo, AsyncState, await_point_lowering, lower_async_function, state_machine_gen,
+};
 pub use context::{CodegenTarget, OptLevel};
 pub use error::{CodegenError, CodegenResult};
 
 #[cfg(feature = "llvm")]
-pub use ffi::{AsyncFfiFunctions, gen_await_yield, gen_naso_read_async, gen_naso_write_async, gen_naso_tcp_accept_async, gen_poll_read_completion, gen_poll_write_completion, gen_poll_accept_completion, io_uring};
+pub use ffi::{
+    AsyncFfiFunctions, gen_await_yield, gen_naso_read_async, gen_naso_tcp_accept_async,
+    gen_naso_write_async, gen_poll_accept_completion, gen_poll_read_completion,
+    gen_poll_write_completion, io_uring,
+};
 
 #[cfg(feature = "llvm")]
 pub use context::CodegenContext;
@@ -136,7 +142,8 @@ impl CodegenPipeline {
     pub fn emit_wasm_component(&self, module: &PirModule) -> CodegenResult<String> {
         if !self.context.is_wasi() {
             return Err(CodegenError::TargetError(
-                "WASM Component backend requires WASI target. Use --triple wasm32-wasip1/2/3.".to_string(),
+                "WASM Component backend requires WASI target. Use --triple wasm32-wasip1/2/3."
+                    .to_string(),
             ));
         }
         wasm_component::emit_wasm_component(module, &self.context)

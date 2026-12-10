@@ -168,8 +168,12 @@ impl GateApplication {
             Gate::Ccx => ("CCX".to_string(), self.qubits.clone()),
             Gate::Swap => ("SWAP".to_string(), self.qubits.clone()),
             Gate::Rx(_) | Gate::Ry(_) | Gate::Rz(_) => unreachable!("rotations refused above"),
-            Gate::Crx(_) | Gate::Cry(_) | Gate::Crz(_) => unreachable!("controlled rotations refused above"),
-            Gate::Rxx(_) | Gate::Ryy(_) | Gate::Rzz(_) => unreachable!("Ising couplings refused above"),
+            Gate::Crx(_) | Gate::Cry(_) | Gate::Crz(_) => {
+                unreachable!("controlled rotations refused above")
+            }
+            Gate::Rxx(_) | Gate::Ryy(_) | Gate::Rzz(_) => {
+                unreachable!("Ising couplings refused above")
+            }
             Gate::Cphase(_) => unreachable!("controlled phase refused above"),
             Gate::Iswap => unreachable!("iSwap refused above"),
             Gate::IswapDag => unreachable!("iSwapDag refused above"),
@@ -389,7 +393,9 @@ fn describe(expr: &PirExpr) -> &'static str {
         PirExpr::If { .. } => "a conditional",
         PirExpr::Assign { .. } => "an assignment",
         PirExpr::Return { .. } => "a return",
-        PirExpr::IntLit(_) | PirExpr::FloatLit(_) | PirExpr::BoolLit(_) | PirExpr::StringLit(_) => "a literal",
+        PirExpr::IntLit(_) | PirExpr::FloatLit(_) | PirExpr::BoolLit(_) | PirExpr::StringLit(_) => {
+            "a literal"
+        }
         PirExpr::Var(_) => "a variable reference",
         PirExpr::Cast { .. } => "a cast",
         PirExpr::Reversible { .. } => "a nested reversible block",

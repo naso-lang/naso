@@ -2,7 +2,7 @@
 //! This replaces the mio-based epoll backend with io_uring for batched syscalls
 
 #[cfg(feature = "io-uring")]
-use io_uring::{opcode, types, IoUring, cqueue};
+use io_uring::{IoUring, cqueue, opcode, types};
 #[cfg(feature = "io-uring")]
 use std::collections::HashMap;
 #[cfg(feature = "io-uring")]
@@ -14,13 +14,13 @@ use std::sync::{Arc, Mutex, OnceLock};
 #[cfg(feature = "io-uring")]
 use std::task::Waker;
 
+use super::ASYNC_POLL;
+use super::AsyncPoll;
+use super::async_poll;
+use super::ensure_default_async_backend;
+use super::ensure_mio_background_thread;
 #[cfg(feature = "io-uring")]
 use super::ensure_uring_background_thread;
-use super::ensure_mio_background_thread;
-use super::ensure_default_async_backend;
-use super::async_poll;
-use super::AsyncPoll;
-use super::ASYNC_POLL;
 
 /// Buffer pool for zero-copy I/O
 pub struct BufferPool {
@@ -33,33 +33,33 @@ impl BufferPool {
     pub fn new(buffer_count: usize, buffer_size: usize) -> Self {
         let mut buffers = Vec::with_capacity(buffer_count);
         let mut free_indices = Vec::with_capacity(buffer_count);
-        
+
         for i in 0..buffer_count {
             buffers.push(vec![0u8; buffer_size]);
             free_indices.push(i);
         }
-        
+
         Self {
             buffers,
             free_indices,
             buffer_size,
         }
     }
-    
+
     pub fn acquire(&mut self) -> Option<(usize, &mut [u8])> {
         self.free_indices
             .pop()
             .map(|idx| (idx, &mut self.buffers[idx] as &mut [u8]))
     }
-    
+
     pub fn release(&mut self, idx: usize) {
         self.free_indices.push(idx);
     }
-    
+
     pub fn get_ptr(&self, idx: usize) -> *const u8 {
         self.buffers[idx].as_ptr()
     }
-    
+
     pub fn get_mut_ptr(&mut self, idx: usize) -> *mut u8 {
         self.buffers[idx].as_mut_ptr()
     }
@@ -106,7 +106,7 @@ impl UringPoller {
             listener_fds: HashMap::new(),
         })
     }
-    
+
     /// Submit an async accept operation
     pub fn submit_accept(
         &mut self,
@@ -116,7 +116,7 @@ impl UringPoller {
     ) -> std::io::Result<u64> {
         let user_data = self.next_user_data;
         self.next_user_data += 1;
-        
+
         let op = opcode::Accept::new(
             types::Fd(listener_fd as i32),
             std::ptr::null_mut(), // sockaddr
@@ -124,27 +124,33 @@ impl UringPoller {
         )
         .build()
         .user_data(user_data);
-        
+
         unsafe {
-            self.ring.submission().push(&op).map_err(|e| std::io::Error::other(e))?;
+            self.ring
+                .submission()
+                .push(&op)
+                .map_err(|e| std::io::Error::other(e))?;
         }
-        
-        self.pending.insert(user_data, PendingOp {
-            op_type: UringOp::Accept,
-            fd: listener_fd,
-            buf_idx: None,
-            offset: 0,
-            len: 0,
-            callback,
-            waker: None,
-            out_ptr: out_ptr as usize,
-        });
-        
+
+        self.pending.insert(
+            user_data,
+            PendingOp {
+                op_type: UringOp::Accept,
+                fd: listener_fd,
+                buf_idx: None,
+                offset: 0,
+                len: 0,
+                callback,
+                waker: None,
+                out_ptr: out_ptr as usize,
+            },
+        );
+
         self.listener_fds.insert(user_data, listener_fd);
-        
+
         Ok(user_data)
     }
-    
+
     /// Submit an async read operation with zero-copy buffer
     pub fn submit_read(
         &mut self,
@@ -155,7 +161,7 @@ impl UringPoller {
     ) -> std::io::Result<u64> {
         let user_data = self.next_user_data;
         self.next_user_data += 1;
-        
+
         // Use fixed buffer if available, otherwise direct pointer
         let buf_idx = if buf_ptr.is_null() {
             // Acquire from pool for zero-copy
@@ -163,7 +169,7 @@ impl UringPoller {
         } else {
             None
         };
-        
+
         let op = opcode::Read::new(
             types::Fd(fd as i32),
             if let Some(idx) = buf_idx {
@@ -175,25 +181,31 @@ impl UringPoller {
         )
         .build()
         .user_data(user_data);
-        
+
         unsafe {
-            self.ring.submission().push(&op).map_err(|e| std::io::Error::other(e))?;
+            self.ring
+                .submission()
+                .push(&op)
+                .map_err(|e| std::io::Error::other(e))?;
         }
-        
-        self.pending.insert(user_data, PendingOp {
-            op_type: UringOp::Read,
-            fd,
-            buf_idx,
-            offset: 0,
-            len,
-            callback,
-            waker: None,
-            out_ptr: 0,
-        });
-        
+
+        self.pending.insert(
+            user_data,
+            PendingOp {
+                op_type: UringOp::Read,
+                fd,
+                buf_idx,
+                offset: 0,
+                len,
+                callback,
+                waker: None,
+                out_ptr: 0,
+            },
+        );
+
         Ok(user_data)
     }
-    
+
     /// Submit an async write operation
     pub fn submit_write(
         &mut self,
@@ -204,45 +216,50 @@ impl UringPoller {
     ) -> std::io::Result<u64> {
         let user_data = self.next_user_data;
         self.next_user_data += 1;
-        
-        let op = opcode::Write::new(
-            types::Fd(fd as i32),
-            buf_ptr as *const _,
-            len as u32,
-        )
-        .build()
-        .user_data(user_data);
-        
+
+        let op = opcode::Write::new(types::Fd(fd as i32), buf_ptr as *const _, len as u32)
+            .build()
+            .user_data(user_data);
+
         unsafe {
-            self.ring.submission().push(&op).map_err(|e| std::io::Error::other(e))?;
+            self.ring
+                .submission()
+                .push(&op)
+                .map_err(|e| std::io::Error::other(e))?;
         }
-        
-        self.pending.insert(user_data, PendingOp {
-            op_type: UringOp::Write,
-            fd,
-            buf_idx: None,
-            offset: 0,
-            len,
-            callback,
-            waker: None,
-            out_ptr: 0,
-        });
-        
+
+        self.pending.insert(
+            user_data,
+            PendingOp {
+                op_type: UringOp::Write,
+                fd,
+                buf_idx: None,
+                offset: 0,
+                len,
+                callback,
+                waker: None,
+                out_ptr: 0,
+            },
+        );
+
         Ok(user_data)
     }
-    
+
     /// Submit multiple operations in a batch (key optimization)
     pub fn submit_batch(&mut self) -> std::io::Result<u32> {
-        self.ring.submit().map_err(|e| std::io::Error::other(e)).map(|v| v as u32)
+        self.ring
+            .submit()
+            .map_err(|e| std::io::Error::other(e))
+            .map(|v| v as u32)
     }
-    
+
     /// Wait for completions and process them
     pub fn wait_and_process(&mut self, min_completions: u32) -> std::io::Result<u32> {
         let submitted = self.submit_batch()?;
         if submitted == 0 {
             return Ok(0);
         }
-        
+
         // Wait for at least min_completions
         let mut completed = 0;
         while completed < min_completions {
@@ -256,15 +273,15 @@ impl UringPoller {
                 self.ring.submit_and_wait(1)?;
             }
         }
-        
+
         Ok(completed as u32)
     }
-    
+
     /// Process a single completion queue entry
     fn process_completion(&mut self, cqe: io_uring::cqueue::Entry) {
         let user_data = cqe.user_data();
         let result = cqe.result();
-        
+
         if let Some(mut op) = self.pending.remove(&user_data) {
             match op.op_type {
                 UringOp::Accept => {
@@ -272,58 +289,62 @@ impl UringPoller {
                         let conn_fd = result as u64;
                         let out_ptr = op.out_ptr as *mut u64;
                         unsafe {
-                            std::ptr::write(out_ptr, op.fd);      // listener_fd
+                            std::ptr::write(out_ptr, op.fd); // listener_fd
                             std::ptr::write(out_ptr.add(1), conn_fd); // conn_fd
                         }
                     }
-                    
+
                     // Call the callback
                     if op.callback != 0 {
-                        let callback: extern "C" fn(*mut u8) = unsafe { std::mem::transmute(op.callback) };
+                        let callback: extern "C" fn(*mut u8) =
+                            unsafe { std::mem::transmute(op.callback) };
                         callback(std::ptr::null_mut());
                     }
-                    
+
                     // Re-submit accept for the same listener (keep-alive accept loop)
                     let _ = self.submit_accept(op.fd, op.out_ptr as *mut u64, op.callback);
                 }
-                
+
                 UringOp::Read => {
                     let bytes_read = if result >= 0 { result as usize } else { 0 };
-                    
+
                     // If using buffer pool, data is in pool buffer
                     // In real implementation, would copy or pass buffer to callback
-                    
+
                     if op.callback != 0 {
-                        let callback: extern "C" fn(*mut u8) = unsafe { std::mem::transmute(op.callback) };
+                        let callback: extern "C" fn(*mut u8) =
+                            unsafe { std::mem::transmute(op.callback) };
                         callback(std::ptr::null_mut());
                     }
-                    
+
                     // Release buffer back to pool if used
                     if let Some(idx) = op.buf_idx {
                         self.buffer_pool.release(idx);
                     }
                 }
-                
+
                 UringOp::Write => {
                     let _bytes_written = if result >= 0 { result as usize } else { 0 };
-                    
+
                     if op.callback != 0 {
-                        let callback: extern "C" fn(*mut u8) = unsafe { std::mem::transmute(op.callback) };
+                        let callback: extern "C" fn(*mut u8) =
+                            unsafe { std::mem::transmute(op.callback) };
                         callback(std::ptr::null_mut());
                     }
                 }
-                
+
                 UringOp::Connect => {
                     // Handle connect completion
                     if op.callback != 0 {
-                        let callback: extern "C" fn(*mut u8) = unsafe { std::mem::transmute(op.callback) };
+                        let callback: extern "C" fn(*mut u8) =
+                            unsafe { std::mem::transmute(op.callback) };
                         callback(std::ptr::null_mut());
                     }
                 }
             }
         }
     }
-    
+
     /// Poll for completions without blocking (for integration with runtime)
     pub fn poll_completions(&mut self) -> std::io::Result<u32> {
         let cqes: Vec<_> = self.ring.completion().collect();
@@ -340,9 +361,8 @@ impl UringPoller {
 pub static URING_POLLER: OnceLock<Mutex<UringPoller>> = OnceLock::new();
 
 pub fn uring_poller() -> &'static Mutex<UringPoller> {
-    URING_POLLER.get_or_init(|| {
-        Mutex::new(UringPoller::new(4096).expect("Failed to create io_uring"))
-    })
+    URING_POLLER
+        .get_or_init(|| Mutex::new(UringPoller::new(4096).expect("Failed to create io_uring")))
 }
 
 /// FFI: Initialize io_uring backend
@@ -437,13 +457,13 @@ pub extern "C" fn naso_uring_poll() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_uring_creation() {
         let poller = UringPoller::new(256);
         assert!(poller.is_ok());
     }
-    
+
     #[test]
     fn test_buffer_pool() {
         let mut pool = BufferPool::new(10, 1024);

@@ -1,14 +1,16 @@
 //! Async Runtime - High-level runtime that ties everything together
 
 use std::os::fd::AsRawFd;
-use std::sync::{Arc, OnceLock, Mutex};
-use std::sync::atomic::{AtomicBool, Ordering, AtomicUsize};
 use std::os::fd::OwnedFd;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::ring_buffer::{RingBuffer, SharedRingBuffer};
-use crate::epoll_thread::{start_epoll_thread, EpollThreadHandle, Submission, Completion, OpCode, wake_epoll_thread};
-use crate::buffer_registry::{register_buffer, get_buffer_mut};
+use crate::buffer_registry::{get_buffer_mut, register_buffer};
 use crate::completion_queue::CompletionQueue;
+use crate::epoll_thread::{
+    Completion, EpollThreadHandle, OpCode, Submission, start_epoll_thread, wake_epoll_thread,
+};
+use crate::ring_buffer::{RingBuffer, SharedRingBuffer};
 
 /// Global runtime instance
 static GLOBAL_RUNTIME: OnceLock<Mutex<Option<Arc<AsyncRuntime>>>> = OnceLock::new();
@@ -26,7 +28,7 @@ thread_local! {
 /// Async runtime state
 pub struct AsyncRuntime {
     submissions: SharedRingBuffer<Submission>,
-    completions: CompletionQueue,  // Legacy global queue
+    completions: CompletionQueue, // Legacy global queue
     epoll_handle: EpollThreadHandle,
     wake_fd: OwnedFd,
     shutdown: Arc<AtomicBool>,
@@ -42,7 +44,8 @@ impl AsyncRuntime {
         let submissions = Arc::new(RingBuffer::new(4096));
         let completions = CompletionQueue::new();
 
-        let (epoll_handle, wake_fd, _ready_fd) = start_epoll_thread(submissions.clone(), completions.clone());
+        let (epoll_handle, wake_fd, _ready_fd) =
+            start_epoll_thread(submissions.clone(), completions.clone());
         let shutdown = Arc::new(AtomicBool::new(false));
 
         let rt = Arc::new(Self {
@@ -91,7 +94,10 @@ impl AsyncRuntime {
 
     /// Submit a read operation
     pub fn submit_read(&self, fd: u64, buf_idx: u32, len: u32, user_data: u64) -> bool {
-        eprintln!("[RUNTIME] submit_read fd={} buf_idx={} len={}", fd, buf_idx, len);
+        eprintln!(
+            "[RUNTIME] submit_read fd={} buf_idx={} len={}",
+            fd, buf_idx, len
+        );
         self.associate_fd_with_worker(fd);
         let submission = Submission {
             fd,
@@ -109,7 +115,10 @@ impl AsyncRuntime {
 
     /// Submit a write operation
     pub fn submit_write(&self, fd: u64, buf_idx: u32, len: u32, user_data: u64) -> bool {
-        eprintln!("[RUNTIME] submit_write fd={} buf_idx={} len={}", fd, buf_idx, len);
+        eprintln!(
+            "[RUNTIME] submit_write fd={} buf_idx={} len={}",
+            fd, buf_idx, len
+        );
         self.associate_fd_with_worker(fd);
         let submission = Submission {
             fd,
@@ -252,7 +261,9 @@ pub fn associate_fd_with_worker(fd: u64) {
 /// Get worker ID for an fd
 pub fn get_worker_for_fd(fd: u64) -> Option<usize> {
     let global = global_runtime_lock().lock().unwrap();
-    global.as_ref().and_then(|rt| rt.fd_worker_map.lock().unwrap().get(&fd).copied())
+    global
+        .as_ref()
+        .and_then(|rt| rt.fd_worker_map.lock().unwrap().get(&fd).copied())
 }
 
 /// Get current worker's completion queue

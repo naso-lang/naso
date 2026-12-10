@@ -2,8 +2,8 @@
 // Provides quantum primitives and algorithms.
 
 // Declare modules
-mod primitives;
 mod grover;
+mod primitives;
 mod qft;
 // mod variational;
 // mod qec;

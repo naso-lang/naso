@@ -4,14 +4,17 @@
 //! Provides a unified API for quantum kernel execution with automatic
 //! backend selection, error mitigation, and result processing.
 
-use crate::backend::{BackendCapabilities, BackendConfig, QuantumBackend, Observable};
+use crate::backend::{BackendCapabilities, BackendConfig, Observable, QuantumBackend};
 use crate::circuit::QuantumCircuit;
-use crate::error_mitigation::{CompositeMitigation, ErrorMitigation, ZNEConfig, ZNEMitigation, PECConfig, PECMitigation, DDConfig, DDMitigation, MeasurementErrorMitigation};
+use crate::error_mitigation::{
+    CompositeMitigation, DDConfig, DDMitigation, ErrorMitigation, MeasurementErrorMitigation,
+    PECConfig, PECMitigation, ZNEConfig, ZNEMitigation,
+};
 use crate::execution::{ExecutionConfig, ExecutionResult, ExpectationValue};
 use crate::hardware::{IBMBackend, IonQBackend, RigettiBackend};
+use crate::simulator::{DDSequence, SimulationConfig, StateVectorSimulator};
 use crate::{BatchJob, BatchResult, JobHandle, JobManager, JobStatus, QuantumJob};
-use crate::simulator::{StateVectorSimulator, SimulationConfig, DDSequence};
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -88,14 +91,14 @@ impl KernelDispatcher {
     /// Create a new kernel dispatcher
     pub fn new(config: DispatchConfig) -> Self {
         let job_manager = Arc::new(JobManager::new());
-        
+
         // Build composite mitigation
         let mut mitigation = CompositeMitigation::new();
         mitigation = mitigation.add(Box::new(ZNEMitigation::new(config.zne_config.clone())));
         mitigation = mitigation.add(Box::new(PECMitigation::new(config.pec_config.clone())));
         mitigation = mitigation.add(Box::new(DDMitigation::new(config.dd_config.clone())));
         mitigation = mitigation.add(Box::new(MeasurementErrorMitigation::new(10))); // Will be updated per circuit
-        
+
         Self {
             config,
             job_manager,
@@ -113,7 +116,8 @@ impl KernelDispatcher {
     /// Initialize with an IBM backend
     pub async fn with_ibm_backend(mut self, config: BackendConfig) -> Result<Self> {
         let backend = Arc::new(IBMBackend::new(config)?);
-        self.job_manager.register_backend("ibm".to_string(), backend);
+        self.job_manager
+            .register_backend("ibm".to_string(), backend);
         if self.config.default_backend == "simulator" {
             self.config.default_backend = "ibm".to_string();
         }
@@ -123,7 +127,8 @@ impl KernelDispatcher {
     /// Initialize with an IonQ backend
     pub async fn with_ionq_backend(mut self, config: BackendConfig) -> Result<Self> {
         let backend = Arc::new(IonQBackend::new(config)?);
-        self.job_manager.register_backend("ionq".to_string(), backend);
+        self.job_manager
+            .register_backend("ionq".to_string(), backend);
         if self.config.default_backend == "simulator" {
             self.config.default_backend = "ionq".to_string();
         }
@@ -133,7 +138,8 @@ impl KernelDispatcher {
     /// Initialize with a Rigetti backend
     pub async fn with_rigetti_backend(mut self, config: BackendConfig) -> Result<Self> {
         let backend = Arc::new(RigettiBackend::new(config)?);
-        self.job_manager.register_backend("rigetti".to_string(), backend);
+        self.job_manager
+            .register_backend("rigetti".to_string(), backend);
         if self.config.default_backend == "simulator" {
             self.config.default_backend = "rigetti".to_string();
         }
@@ -147,7 +153,7 @@ impl KernelDispatcher {
         config: Option<ExecutionConfig>,
     ) -> Result<DispatchResult> {
         let exec_config = config.unwrap_or_else(|| ExecutionConfig::new(self.config.default_shots));
-        
+
         // Apply error mitigation if enabled
         let circuits = if self.config.enable_error_mitigation {
             self.mitigation.mitigate(&circuit)
@@ -177,12 +183,12 @@ impl KernelDispatcher {
         config: Option<ExecutionConfig>,
     ) -> Result<DispatchResult> {
         let mut result = self.dispatch(circuit, config).await?;
-        
+
         // Poll for completion
         let timeout = Duration::from_secs(self.config.job_timeout_secs);
         let start = std::time::Instant::now();
         let poll_interval = Duration::from_secs(5);
-        
+
         while start.elapsed() < timeout {
             let status = self.job_manager.job_status(&result.job_handle).await?;
             match status {
@@ -190,7 +196,7 @@ impl KernelDispatcher {
                     let exec_result = self.job_manager.job_result(&result.job_handle).await?;
                     result.result = Some(exec_result.clone());
                     result.status = JobStatus::Completed;
-                    
+
                     // Apply error mitigation post-processing
                     if self.config.enable_error_mitigation {
                         let mitigated = self.mitigation.process_results(&[exec_result]);
@@ -209,7 +215,7 @@ impl KernelDispatcher {
                 }
             }
         }
-        
+
         Err(anyhow!("Job timed out"))
     }
 
@@ -220,9 +226,11 @@ impl KernelDispatcher {
         config: Option<SimulationConfig>,
     ) -> Result<ExecutionResult> {
         let sim_config = config.unwrap_or_default();
-        let simulator = self.simulator.as_ref()
+        let simulator = self
+            .simulator
+            .as_ref()
             .ok_or_else(|| anyhow::anyhow!("No simulator initialized"))?;
-        
+
         // Note: simulator.simulate requires &mut self, but we only have &self
         // For now, we'll use a workaround by cloning the simulator
         // In a real implementation, we'd use interior mutability or a different design
@@ -237,7 +245,7 @@ impl KernelDispatcher {
         config: Option<SimulationConfig>,
     ) -> Result<ExecutionResult> {
         let result = self.execute_simulator(circuit, config)?;
-        
+
         if self.config.enable_error_mitigation {
             Ok(self.mitigation.process_results(&[result]))
         } else {
@@ -253,9 +261,11 @@ impl KernelDispatcher {
         observable: &Observable,
         config: Option<SimulationConfig>,
     ) -> Result<f64> {
-        let simulator = self.simulator.as_ref()
+        let simulator = self
+            .simulator
+            .as_ref()
             .ok_or_else(|| anyhow::anyhow!("No simulator initialized"))?;
-        
+
         let scale_factors = self.config.zne_config.scale_factors.clone();
         let mut sim = simulator.clone();
         sim.execute_zne(circuit, observable, &scale_factors)
@@ -269,9 +279,11 @@ impl KernelDispatcher {
         observable: &Observable,
         config: Option<SimulationConfig>,
     ) -> Result<f64> {
-        let simulator = self.simulator.as_ref()
+        let simulator = self
+            .simulator
+            .as_ref()
             .ok_or_else(|| anyhow::anyhow!("No simulator initialized"))?;
-        
+
         let quasi_probs = self.config.pec_config.quasi_probabilities.clone();
         let mut sim = simulator.clone();
         sim.execute_pec(circuit, observable, &quasi_probs)
@@ -285,18 +297,32 @@ impl KernelDispatcher {
         observable: &Observable,
         config: Option<SimulationConfig>,
     ) -> Result<f64> {
-        let simulator = self.simulator.as_ref()
+        let simulator = self
+            .simulator
+            .as_ref()
             .ok_or_else(|| anyhow::anyhow!("No simulator initialized"))?;
-        
+
         // Convert DDConfig to simulator's DDSequence
         let dd_sequence = match &self.config.dd_config.sequence {
-            crate::error_mitigation::DDSequence::XY4 => crate::simulator::DDSequence::CPMG { tau: 1.0 },
-            crate::error_mitigation::DDSequence::XY8 => crate::simulator::DDSequence::CPMG { tau: 2.0 },
-            crate::error_mitigation::DDSequence::CPMG => crate::simulator::DDSequence::CPMG { tau: 1.0 },
-            crate::error_mitigation::DDSequence::UDD => crate::simulator::DDSequence::UDD { tau: 1.0 },
-            crate::error_mitigation::DDSequence::Custom { pulses } => crate::simulator::DDSequence::Custom { pulses: pulses.clone() },
+            crate::error_mitigation::DDSequence::XY4 => {
+                crate::simulator::DDSequence::CPMG { tau: 1.0 }
+            }
+            crate::error_mitigation::DDSequence::XY8 => {
+                crate::simulator::DDSequence::CPMG { tau: 2.0 }
+            }
+            crate::error_mitigation::DDSequence::CPMG => {
+                crate::simulator::DDSequence::CPMG { tau: 1.0 }
+            }
+            crate::error_mitigation::DDSequence::UDD => {
+                crate::simulator::DDSequence::UDD { tau: 1.0 }
+            }
+            crate::error_mitigation::DDSequence::Custom { pulses } => {
+                crate::simulator::DDSequence::Custom {
+                    pulses: pulses.clone(),
+                }
+            }
         };
-        
+
         let mut sim = simulator.clone();
         sim.execute_dd(circuit, observable, &dd_sequence)
     }
@@ -312,11 +338,11 @@ impl KernelDispatcher {
         let zne_result = self.execute_simulator_zne(circuit, observable, config.clone())?;
         let pec_result = self.execute_simulator_pec(circuit, observable, config.clone())?;
         let dd_result = self.execute_simulator_dd(circuit, observable, config.clone())?;
-        
+
         // Also get raw result for comparison
         let raw_result = self.execute_simulator(circuit, config)?;
         let raw_exp = self.compute_expectation(&raw_result, observable);
-        
+
         Ok(FullMitigationResult {
             raw_expectation: raw_exp,
             zne_expectation: zne_result,
@@ -370,18 +396,21 @@ impl KernelDispatcher {
     pub async fn dispatch_batch(&self, batch: BatchJob) -> Result<BatchResult> {
         let mut handles = Vec::new();
         let mut results = Vec::new();
-        
+
         for job in batch.jobs {
-            let handle = self.job_manager.submit_job(job, batch.backend_preference.as_deref()).await?;
+            let handle = self
+                .job_manager
+                .submit_job(job, batch.backend_preference.as_deref())
+                .await?;
             handles.push(handle);
         }
-        
+
         // Wait for all jobs
         for handle in &handles {
             let result = self.job_manager.job_result(handle).await;
             results.push(result.ok());
         }
-        
+
         Ok(BatchResult { handles, results })
     }
 
@@ -409,7 +438,7 @@ impl KernelDispatcher {
     ) -> Result<JobHandle> {
         let job = QuantumJob::new(circuit, config)
             .with_backend(backend.unwrap_or_else(|| self.config.default_backend.clone()));
-        
+
         self.job_manager.submit_job(job, None).await
     }
 
@@ -424,9 +453,9 @@ impl KernelDispatcher {
         // VQE implementation - placeholder for now
         let job = QuantumJob::new(_ansatz, ExecutionConfig::new(1024))
             .with_backend(self.config.default_backend.clone());
-        
+
         let handle = self.job_manager.submit_job(job, None).await?;
-        
+
         Ok(DispatchResult {
             job_handle: handle,
             result: None,
@@ -451,12 +480,12 @@ impl KernelDispatcher {
             builder.h(i);
         }
         let circuit = builder.build();
-        
+
         let job = QuantumJob::new(circuit, ExecutionConfig::new(1024))
             .with_backend(self.config.default_backend.clone());
-        
+
         let handle = self.job_manager.submit_job(job, None).await?;
-        
+
         Ok(DispatchResult {
             job_handle: handle,
             result: None,
@@ -468,7 +497,12 @@ impl KernelDispatcher {
 
     /// Get list of available backends
     pub fn available_backends(&self) -> Vec<String> {
-        vec!["simulator".to_string(), "ibm".to_string(), "ionq".to_string(), "rigetti".to_string()]
+        vec![
+            "simulator".to_string(),
+            "ibm".to_string(),
+            "ionq".to_string(),
+            "rigetti".to_string(),
+        ]
     }
 
     /// Get backend capabilities
@@ -525,8 +559,8 @@ mod tests {
         let circuit = builder.build();
 
         let config = DispatchConfig::default();
-        let dispatcher = KernelDispatcher::new(config)
-            .with_simulator(SimulationConfig::new(100).with_seed(42));
+        let dispatcher =
+            KernelDispatcher::new(config).with_simulator(SimulationConfig::new(100).with_seed(42));
 
         let result = dispatcher.execute_simulator(&circuit, None).unwrap();
         assert!(result.counts.get("00").unwrap_or(&0) > &0);

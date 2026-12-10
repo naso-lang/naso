@@ -16,17 +16,18 @@ pub struct TaskWaker {
 impl TaskWaker {
     pub fn new(task: Arc<Task>, worker_id: usize) -> Waker {
         let waker = Self { task, worker_id };
-        unsafe { Waker::from_raw(RawWaker::new(Arc::into_raw(Arc::new(waker)) as *const (), &VTABLE)) }
+        unsafe {
+            Waker::from_raw(RawWaker::new(
+                Arc::into_raw(Arc::new(waker)) as *const (),
+                &VTABLE,
+            ))
+        }
     }
 }
 
 /// Raw waker vtable
-static VTABLE: RawWakerVTable = RawWakerVTable::new(
-    clone_waker,
-    wake_waker,
-    wake_by_ref_waker,
-    drop_waker,
-);
+static VTABLE: RawWakerVTable =
+    RawWakerVTable::new(clone_waker, wake_waker, wake_by_ref_waker, drop_waker);
 
 unsafe fn clone_waker(ptr: *const ()) -> RawWaker {
     let waker = &*(ptr as *const TaskWaker);
@@ -122,7 +123,13 @@ mod tests {
         let waker = futures::task::noop_waker();
         let mut cx = Context::from_waker(&waker);
 
-        assert_eq!(std::pin::Pin::new(&mut yield_now).poll(&mut cx), Poll::Pending);
-        assert_eq!(std::pin::Pin::new(&mut yield_now).poll(&mut cx), Poll::Ready(()));
+        assert_eq!(
+            std::pin::Pin::new(&mut yield_now).poll(&mut cx),
+            Poll::Pending
+        );
+        assert_eq!(
+            std::pin::Pin::new(&mut yield_now).poll(&mut cx),
+            Poll::Ready(())
+        );
     }
 }

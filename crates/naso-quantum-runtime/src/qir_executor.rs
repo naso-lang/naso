@@ -6,9 +6,9 @@
 
 use crate::circuit::{GateOperation, QuantumCircuit};
 use crate::execution::{ExecutionConfig, ExecutionResult};
-use crate::simulator::{StateVectorSimulator, SimulationConfig};
+use crate::simulator::{SimulationConfig, StateVectorSimulator};
 use crate::{JobHandle, JobManager, QuantumBackend, QuantumJob};
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -295,7 +295,9 @@ impl QIRExecutor {
         qir: &QIRCircuit,
         config: Option<ExecutionConfig>,
     ) -> Result<ExecutionResult> {
-        let simulator = self.simulator.as_ref()
+        let simulator = self
+            .simulator
+            .as_ref()
             .ok_or_else(|| anyhow!("No simulator initialized"))?;
 
         let circuit = self.qir_to_circuit(qir)?;
@@ -329,8 +331,7 @@ impl QIRExecutor {
         let circuit = self.qir_to_circuit(qir)?;
         let exec_config = config.unwrap_or(self.default_config.clone());
 
-        let job = QuantumJob::new(circuit, exec_config)
-            .with_backend(backend_name.to_string());
+        let job = QuantumJob::new(circuit, exec_config).with_backend(backend_name.to_string());
 
         self.job_manager.submit_job(job, Some(backend_name)).await
     }
@@ -361,7 +362,9 @@ impl QIRExecutor {
         module: &QIRModule,
         config: Option<ExecutionConfig>,
     ) -> Result<Vec<ExecutionResult>> {
-        module.circuits.iter()
+        module
+            .circuits
+            .iter()
             .map(|c| self.execute_simulator(c, config.clone()))
             .collect()
     }

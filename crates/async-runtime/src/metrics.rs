@@ -3,10 +3,10 @@
 //! Built-in observability for per-task, per-worker, and global metrics.
 //! No external dependencies like `tokio-metrics` needed.
 
+use parking_lot::Mutex as ParkingMutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use parking_lot::Mutex as ParkingMutex;
 
 /// Global runtime metrics
 #[derive(Debug, Clone, Default)]
@@ -147,7 +147,11 @@ impl TaskMetrics {
     }
 
     pub fn total_time(&self) -> Duration {
-        self.completed_at.lock().unwrap().unwrap_or_else(Instant::now) - self.created_at
+        self.completed_at
+            .lock()
+            .unwrap()
+            .unwrap_or_else(Instant::now)
+            - self.created_at
     }
 
     pub fn snapshot(&self) -> TaskMetricsSnapshot {
@@ -241,7 +245,8 @@ impl MetricsCollector {
     }
 
     pub fn set_blocking_pool_queue_depth(&self, depth: u64) {
-        self.blocking_pool_queue_depth.store(depth, Ordering::Relaxed);
+        self.blocking_pool_queue_depth
+            .store(depth, Ordering::Relaxed);
     }
 
     pub fn increment_timer_ticks(&self) {
@@ -259,11 +264,18 @@ impl MetricsCollector {
     }
 
     pub fn get_worker_metrics(&self, worker_id: usize) -> Option<WorkerMetricsSnapshot> {
-        self.worker_metrics.lock().get(worker_id).map(|m| m.snapshot())
+        self.worker_metrics
+            .lock()
+            .get(worker_id)
+            .map(|m| m.snapshot())
     }
 
     pub fn all_worker_metrics(&self) -> Vec<WorkerMetricsSnapshot> {
-        self.worker_metrics.lock().iter().map(|m| m.snapshot()).collect()
+        self.worker_metrics
+            .lock()
+            .iter()
+            .map(|m| m.snapshot())
+            .collect()
     }
 
     pub fn register_task(&self, task_id: u64) -> Arc<TaskMetrics> {
@@ -273,7 +285,11 @@ impl MetricsCollector {
     }
 
     pub fn get_task_metrics(&self, task_id: u64) -> Option<TaskMetricsSnapshot> {
-        self.task_metrics.lock().iter().find(|m| m.task_id == task_id).map(|m| m.snapshot())
+        self.task_metrics
+            .lock()
+            .iter()
+            .find(|m| m.task_id == task_id)
+            .map(|m| m.snapshot())
     }
 
     pub fn print_summary(&self) {
@@ -286,7 +302,10 @@ impl MetricsCollector {
         println!("Steal Attempts: {}", metrics.total_steal_attempts);
         println!("Active Workers: {}", metrics.active_workers);
         println!("Global Queue Depth: {}", metrics.global_queue_depth);
-        println!("Blocking Pool Queue Depth: {}", metrics.blocking_pool_queue_depth);
+        println!(
+            "Blocking Pool Queue Depth: {}",
+            metrics.blocking_pool_queue_depth
+        );
         println!("Timer Wheel Ticks: {}", metrics.timer_wheel_ticks);
         println!("I/O Events Processed: {}", metrics.io_events_processed);
         println!("========================");

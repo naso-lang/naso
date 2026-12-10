@@ -1,8 +1,8 @@
 //! Data models for the Naso package registry
 
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
 use semver::{Version, VersionReq};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use uuid::Uuid;
 

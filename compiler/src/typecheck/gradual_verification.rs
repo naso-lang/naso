@@ -138,7 +138,9 @@ impl VerifyAttributeParser {
                     } else if nested_attr.name.name == "inline" {
                         for nested_arg in &nested_attr.args {
                             if let AttributeArg::Literal(Literal::String(name)) = nested_arg {
-                                config.inline_functions.push(Ident::new(name, Span::default()));
+                                config
+                                    .inline_functions
+                                    .push(Ident::new(name, Span::default()));
                             }
                         }
                     } else if nested_attr.name.name == "smt_tactics" {
@@ -298,7 +300,12 @@ impl VerificationResult {
         }
     }
 
-    pub fn failure(function: Ident, level: VerificationLevel, prop: VerifyProperty, msg: String) -> Self {
+    pub fn failure(
+        function: Ident,
+        level: VerificationLevel,
+        prop: VerifyProperty,
+        msg: String,
+    ) -> Self {
         Self {
             function,
             level,

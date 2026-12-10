@@ -5,10 +5,13 @@
 //! - IonQ (via IonQ API)
 //! - Rigetti (via QCS API)
 
-use crate::{BackendCapabilities, BackendConfig, BackendProperties, CalibrationData, JobHandle, JobStatus, Observable, QuantumBackend, QuantumJob, ShotResult};
 use crate::circuit::QuantumCircuit;
 use crate::execution::{ExecutionConfig, ExecutionResult, ExpectationValue};
-use anyhow::{anyhow, Result};
+use crate::{
+    BackendCapabilities, BackendConfig, BackendProperties, CalibrationData, JobHandle, JobStatus,
+    Observable, QuantumBackend, QuantumJob, ShotResult,
+};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -37,8 +40,14 @@ impl IBMBackend {
         let capabilities = BackendCapabilities {
             max_qubits: 127, // IBM Eagle
             supported_gates: vec![
-                "id".to_string(), "rz".to_string(), "sx".to_string(), "x".to_string(),
-                "cx".to_string(), "ecr".to_string(), "reset".to_string(), "measure".to_string(),
+                "id".to_string(),
+                "rz".to_string(),
+                "sx".to_string(),
+                "x".to_string(),
+                "cx".to_string(),
+                "ecr".to_string(),
+                "reset".to_string(),
+                "measure".to_string(),
             ],
             supports_mid_circuit_measurement: true,
             supports_conditional_ops: true,
@@ -50,13 +59,27 @@ impl IBMBackend {
             features: HashMap::new(),
         };
 
-        Ok(Self { config, client, capabilities })
+        Ok(Self {
+            config,
+            client,
+            capabilities,
+        })
     }
 
     /// Submit job to IBM Quantum
-    async fn submit_ibm_job(&self, circuit: &QuantumCircuit, config: &ExecutionConfig) -> Result<String> {
-        let url = format!("{}/runtime/jobs", self.config.api_url.as_deref().unwrap_or("https://api.quantum-computing.ibm.com"));
-        
+    async fn submit_ibm_job(
+        &self,
+        circuit: &QuantumCircuit,
+        config: &ExecutionConfig,
+    ) -> Result<String> {
+        let url = format!(
+            "{}/runtime/jobs",
+            self.config
+                .api_url
+                .as_deref()
+                .unwrap_or("https://api.quantum-computing.ibm.com")
+        );
+
         let payload = serde_json::json!({
             "program_id": "circuit-runner",
             "inputs": {
@@ -68,7 +91,8 @@ impl IBMBackend {
             }
         });
 
-        let response = self.client
+        let response = self
+            .client
             .post(&url)
             .bearer_auth(self.config.api_token.as_deref().unwrap_or(""))
             .json(&payload)
@@ -76,7 +100,10 @@ impl IBMBackend {
             .await?;
 
         if !response.status().is_success() {
-            return Err(anyhow!("IBM job submission failed: {}", response.text().await?));
+            return Err(anyhow!(
+                "IBM job submission failed: {}",
+                response.text().await?
+            ));
         }
 
         let job_data: IBMJobResponse = response.json().await?;
@@ -85,16 +112,27 @@ impl IBMBackend {
 
     /// Get job status from IBM
     async fn get_ibm_job_status(&self, job_id: &str) -> Result<IBMJobStatus> {
-        let url = format!("{}/runtime/jobs/{}", self.config.api_url.as_deref().unwrap_or("https://api.quantum-computing.ibm.com"), job_id);
-        
-        let response = self.client
+        let url = format!(
+            "{}/runtime/jobs/{}",
+            self.config
+                .api_url
+                .as_deref()
+                .unwrap_or("https://api.quantum-computing.ibm.com"),
+            job_id
+        );
+
+        let response = self
+            .client
             .get(&url)
             .bearer_auth(self.config.api_token.as_deref().unwrap_or(""))
             .send()
             .await?;
 
         if !response.status().is_success() {
-            return Err(anyhow!("Failed to get IBM job status: {}", response.text().await?));
+            return Err(anyhow!(
+                "Failed to get IBM job status: {}",
+                response.text().await?
+            ));
         }
 
         let status: IBMJobStatus = response.json().await?;
@@ -103,16 +141,27 @@ impl IBMBackend {
 
     /// Get job result from IBM
     async fn get_ibm_job_result(&self, job_id: &str) -> Result<ExecutionResult> {
-        let url = format!("{}/runtime/jobs/{}/results", self.config.api_url.as_deref().unwrap_or("https://api.quantum-computing.ibm.com"), job_id);
-        
-        let response = self.client
+        let url = format!(
+            "{}/runtime/jobs/{}/results",
+            self.config
+                .api_url
+                .as_deref()
+                .unwrap_or("https://api.quantum-computing.ibm.com"),
+            job_id
+        );
+
+        let response = self
+            .client
             .get(&url)
             .bearer_auth(self.config.api_token.as_deref().unwrap_or(""))
             .send()
             .await?;
 
         if !response.status().is_success() {
-            return Err(anyhow!("Failed to get IBM job result: {}", response.text().await?));
+            return Err(anyhow!(
+                "Failed to get IBM job result: {}",
+                response.text().await?
+            ));
         }
 
         let result: IBMJobResult = response.json().await?;
@@ -151,7 +200,7 @@ impl QuantumBackend for IBMBackend {
         config: &ExecutionConfig,
     ) -> Result<ExecutionResult> {
         let job_id = self.submit_ibm_job(circuit, config).await?;
-        
+
         // Poll for completion
         loop {
             let status = self.get_ibm_job_status(&job_id).await?;
@@ -206,18 +255,27 @@ impl QuantumBackend for IBMBackend {
     }
 
     async fn cancel_job(&self, handle: &JobHandle) -> Result<()> {
-        let url = format!("{}/runtime/jobs/{}/cancel", 
-            self.config.api_url.as_deref().unwrap_or("https://api.quantum-computing.ibm.com"), 
-            handle.id);
-        
-        let response = self.client
+        let url = format!(
+            "{}/runtime/jobs/{}/cancel",
+            self.config
+                .api_url
+                .as_deref()
+                .unwrap_or("https://api.quantum-computing.ibm.com"),
+            handle.id
+        );
+
+        let response = self
+            .client
             .post(&url)
             .bearer_auth(self.config.api_token.as_deref().unwrap_or(""))
             .send()
             .await?;
 
         if !response.status().is_success() {
-            return Err(anyhow!("Failed to cancel IBM job: {}", response.text().await?));
+            return Err(anyhow!(
+                "Failed to cancel IBM job: {}",
+                response.text().await?
+            ));
         }
         Ok(())
     }
@@ -232,13 +290,27 @@ impl QuantumBackend for IBMBackend {
                 .as_secs(),
             t1_times: props.qubit_properties.iter().filter_map(|q| q.t1).collect(),
             t2_times: props.qubit_properties.iter().filter_map(|q| q.t2).collect(),
-            gate_errors: props.qubit_properties.iter()
+            gate_errors: props
+                .qubit_properties
+                .iter()
                 .enumerate()
                 .filter_map(|(i, q)| q.t1.map(|t1| (format!("q{}", i), 1.0 - t1 / 100.0)))
                 .collect(),
-            readout_errors: props.qubit_properties.iter().filter_map(|q| q.readout_error).collect(),
-            frequency: props.qubit_properties.iter().filter_map(|q| q.frequency).collect(),
-            anharmonicity: props.qubit_properties.iter().filter_map(|q| q.anharmonicity).collect(),
+            readout_errors: props
+                .qubit_properties
+                .iter()
+                .filter_map(|q| q.readout_error)
+                .collect(),
+            frequency: props
+                .qubit_properties
+                .iter()
+                .filter_map(|q| q.frequency)
+                .collect(),
+            anharmonicity: props
+                .qubit_properties
+                .iter()
+                .filter_map(|q| q.anharmonicity)
+                .collect(),
         })
     }
 
@@ -295,8 +367,12 @@ impl IonQBackend {
         let capabilities = BackendCapabilities {
             max_qubits: 32, // IonQ Forte
             supported_gates: vec![
-                "gpi".to_string(), "gpi2".to_string(), "ms".to_string(),
-                "rz".to_string(), "measure".to_string(), "reset".to_string(),
+                "gpi".to_string(),
+                "gpi2".to_string(),
+                "ms".to_string(),
+                "rz".to_string(),
+                "measure".to_string(),
+                "reset".to_string(),
             ],
             supports_mid_circuit_measurement: true,
             supports_conditional_ops: true,
@@ -308,7 +384,11 @@ impl IonQBackend {
             features: HashMap::new(),
         };
 
-        Ok(Self { config, client, capabilities })
+        Ok(Self {
+            config,
+            client,
+            capabilities,
+        })
     }
 }
 
@@ -327,32 +407,47 @@ impl QuantumBackend for IonQBackend {
         circuit: &QuantumCircuit,
         config: &ExecutionConfig,
     ) -> Result<ExecutionResult> {
-        let url = format!("{}/jobs", self.config.api_url.as_deref().unwrap_or("https://api.ionq.co/v0.3"));
-        
+        let url = format!(
+            "{}/jobs",
+            self.config
+                .api_url
+                .as_deref()
+                .unwrap_or("https://api.ionq.co/v0.3")
+        );
+
         let payload = serde_json::json!({
             "body": circuit.to_qasm(),
             "shots": config.shots,
         });
 
-        let response = self.client
+        let response = self
+            .client
             .post(&url)
-            .header("Authorization", format!("apiKey {}", self.config.api_token.as_deref().unwrap_or("")))
+            .header(
+                "Authorization",
+                format!("apiKey {}", self.config.api_token.as_deref().unwrap_or("")),
+            )
             .json(&payload)
             .send()
             .await?;
 
         if !response.status().is_success() {
-            return Err(anyhow!("IonQ job submission failed: {}", response.text().await?));
+            return Err(anyhow!(
+                "IonQ job submission failed: {}",
+                response.text().await?
+            ));
         }
 
         let job: IonQJobResponse = response.json().await?;
-        
+
         // Poll for completion
         loop {
             let status = self.get_ionq_job_status(&job.id).await?;
             match status.status.as_str() {
                 "completed" => break,
-                "failed" | "cancelled" => return Err(anyhow!("IonQ job failed: {}", status.status)),
+                "failed" | "cancelled" => {
+                    return Err(anyhow!("IonQ job failed: {}", status.status));
+                }
                 _ => sleep(Duration::from_secs(self.config.poll_interval_secs)).await,
             }
         }
@@ -370,11 +465,21 @@ impl QuantumBackend for IonQBackend {
     }
 
     async fn submit_job(&self, job: QuantumJob) -> Result<JobHandle> {
-        let url = format!("{}/jobs", self.config.api_url.as_deref().unwrap_or("https://api.ionq.co/v0.3"));
-        
-        let response = self.client
+        let url = format!(
+            "{}/jobs",
+            self.config
+                .api_url
+                .as_deref()
+                .unwrap_or("https://api.ionq.co/v0.3")
+        );
+
+        let response = self
+            .client
             .post(&url)
-            .header("Authorization", format!("apiKey {}", self.config.api_token.as_deref().unwrap_or("")))
+            .header(
+                "Authorization",
+                format!("apiKey {}", self.config.api_token.as_deref().unwrap_or("")),
+            )
             .json(&serde_json::json!({
                 "body": job.circuit.to_qasm(),
                 "shots": job.config.shots,
@@ -415,13 +520,21 @@ impl QuantumBackend for IonQBackend {
     }
 
     async fn cancel_job(&self, handle: &JobHandle) -> Result<()> {
-        let url = format!("{}/jobs/{}/cancel", 
-            self.config.api_url.as_deref().unwrap_or("https://api.ionq.co/v0.3"), 
-            handle.id);
-        
+        let url = format!(
+            "{}/jobs/{}/cancel",
+            self.config
+                .api_url
+                .as_deref()
+                .unwrap_or("https://api.ionq.co/v0.3"),
+            handle.id
+        );
+
         self.client
             .delete(&url)
-            .header("Authorization", format!("apiKey {}", self.config.api_token.as_deref().unwrap_or("")))
+            .header(
+                "Authorization",
+                format!("apiKey {}", self.config.api_token.as_deref().unwrap_or("")),
+            )
             .send()
             .await?;
 
@@ -430,7 +543,10 @@ impl QuantumBackend for IonQBackend {
 
     async fn calibrate(&self) -> Result<CalibrationData> {
         Ok(CalibrationData {
-            timestamp: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(),
+            timestamp: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs(),
             t1_times: vec![],
             t2_times: vec![],
             gate_errors: HashMap::new(),
@@ -461,11 +577,22 @@ impl QuantumBackend for IonQBackend {
 
 impl IonQBackend {
     async fn get_ionq_job_status(&self, job_id: &str) -> Result<IonQJobStatus> {
-        let url = format!("{}/jobs/{}", self.config.api_url.as_deref().unwrap_or("https://api.ionq.co/v0.3"), job_id);
-        
-        let response = self.client
+        let url = format!(
+            "{}/jobs/{}",
+            self.config
+                .api_url
+                .as_deref()
+                .unwrap_or("https://api.ionq.co/v0.3"),
+            job_id
+        );
+
+        let response = self
+            .client
             .get(&url)
-            .header("Authorization", format!("apiKey {}", self.config.api_token.as_deref().unwrap_or("")))
+            .header(
+                "Authorization",
+                format!("apiKey {}", self.config.api_token.as_deref().unwrap_or("")),
+            )
             .send()
             .await?;
 
@@ -478,11 +605,22 @@ impl IonQBackend {
     }
 
     async fn get_ionq_job_result(&self, job_id: &str) -> Result<ExecutionResult> {
-        let url = format!("{}/jobs/{}/results", self.config.api_url.as_deref().unwrap_or("https://api.ionq.co/v0.3"), job_id);
-        
-        let response = self.client
+        let url = format!(
+            "{}/jobs/{}/results",
+            self.config
+                .api_url
+                .as_deref()
+                .unwrap_or("https://api.ionq.co/v0.3"),
+            job_id
+        );
+
+        let response = self
+            .client
             .get(&url)
-            .header("Authorization", format!("apiKey {}", self.config.api_token.as_deref().unwrap_or("")))
+            .header(
+                "Authorization",
+                format!("apiKey {}", self.config.api_token.as_deref().unwrap_or("")),
+            )
             .send()
             .await?;
 
@@ -491,7 +629,7 @@ impl IonQBackend {
         }
 
         let result: IonQJobResult = response.json().await?;
-        
+
         let mut counts = HashMap::new();
         for (bitstring, prob) in result.counts {
             counts.insert(bitstring, (prob * 1000.0) as usize); // Approximate
@@ -539,8 +677,11 @@ impl RigettiBackend {
         let capabilities = BackendCapabilities {
             max_qubits: 80, // Rigetti Aspen
             supported_gates: vec![
-                "rx".to_string(), "rz".to_string(), "cz".to_string(),
-                "measure".to_string(), "reset".to_string(),
+                "rx".to_string(),
+                "rz".to_string(),
+                "cz".to_string(),
+                "measure".to_string(),
+                "reset".to_string(),
             ],
             supports_mid_circuit_measurement: true,
             supports_conditional_ops: false,
@@ -552,7 +693,11 @@ impl RigettiBackend {
             features: HashMap::new(),
         };
 
-        Ok(Self { config, client, capabilities })
+        Ok(Self {
+            config,
+            client,
+            capabilities,
+        })
     }
 }
 
@@ -578,7 +723,9 @@ impl QuantumBackend for RigettiBackend {
             let status = self.get_rigetti_job_status(&job_id).await?;
             match status.status.as_str() {
                 "COMPLETED" => break,
-                "FAILED" | "CANCELLED" => return Err(anyhow!("Rigetti job failed: {}", status.status)),
+                "FAILED" | "CANCELLED" => {
+                    return Err(anyhow!("Rigetti job failed: {}", status.status));
+                }
                 _ => sleep(Duration::from_secs(self.config.poll_interval_secs)).await,
             }
         }
@@ -625,25 +772,40 @@ impl QuantumBackend for RigettiBackend {
     }
 
     async fn cancel_job(&self, handle: &JobHandle) -> Result<()> {
-        let url = format!("{}/jobs/{}/cancel",
-            self.config.api_url.as_deref().unwrap_or("https://qcs.rigetti.com"),
-            handle.id);
+        let url = format!(
+            "{}/jobs/{}/cancel",
+            self.config
+                .api_url
+                .as_deref()
+                .unwrap_or("https://qcs.rigetti.com"),
+            handle.id
+        );
 
-        let response = self.client
+        let response = self
+            .client
             .delete(&url)
-            .header("Authorization", format!("Bearer {}", self.config.api_token.as_deref().unwrap_or("")))
+            .header(
+                "Authorization",
+                format!("Bearer {}", self.config.api_token.as_deref().unwrap_or("")),
+            )
             .send()
             .await?;
 
         if !response.status().is_success() {
-            return Err(anyhow!("Failed to cancel Rigetti job: {}", response.text().await?));
+            return Err(anyhow!(
+                "Failed to cancel Rigetti job: {}",
+                response.text().await?
+            ));
         }
         Ok(())
     }
 
     async fn calibrate(&self) -> Result<CalibrationData> {
         Ok(CalibrationData {
-            timestamp: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(),
+            timestamp: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs(),
             t1_times: vec![],
             t2_times: vec![],
             gate_errors: HashMap::new(),
@@ -673,23 +835,40 @@ impl QuantumBackend for RigettiBackend {
 }
 
 impl RigettiBackend {
-    async fn submit_rigetti_job(&self, circuit: &QuantumCircuit, config: &ExecutionConfig) -> Result<String> {
-        let url = format!("{}/jobs", self.config.api_url.as_deref().unwrap_or("https://qcs.rigetti.com"));
+    async fn submit_rigetti_job(
+        &self,
+        circuit: &QuantumCircuit,
+        config: &ExecutionConfig,
+    ) -> Result<String> {
+        let url = format!(
+            "{}/jobs",
+            self.config
+                .api_url
+                .as_deref()
+                .unwrap_or("https://qcs.rigetti.com")
+        );
 
         let payload = serde_json::json!({
             "program": circuit.to_qasm(),
             "shots": config.shots,
         });
 
-        let response = self.client
+        let response = self
+            .client
             .post(&url)
-            .header("Authorization", format!("Bearer {}", self.config.api_token.as_deref().unwrap_or("")))
+            .header(
+                "Authorization",
+                format!("Bearer {}", self.config.api_token.as_deref().unwrap_or("")),
+            )
             .json(&payload)
             .send()
             .await?;
 
         if !response.status().is_success() {
-            return Err(anyhow!("Rigetti job submission failed: {}", response.text().await?));
+            return Err(anyhow!(
+                "Rigetti job submission failed: {}",
+                response.text().await?
+            ));
         }
 
         let job: RigettiJobResponse = response.json().await?;
@@ -697,11 +876,22 @@ impl RigettiBackend {
     }
 
     async fn get_rigetti_job_status(&self, job_id: &str) -> Result<RigettiJobStatus> {
-        let url = format!("{}/jobs/{}", self.config.api_url.as_deref().unwrap_or("https://qcs.rigetti.com"), job_id);
+        let url = format!(
+            "{}/jobs/{}",
+            self.config
+                .api_url
+                .as_deref()
+                .unwrap_or("https://qcs.rigetti.com"),
+            job_id
+        );
 
-        let response = self.client
+        let response = self
+            .client
             .get(&url)
-            .header("Authorization", format!("Bearer {}", self.config.api_token.as_deref().unwrap_or("")))
+            .header(
+                "Authorization",
+                format!("Bearer {}", self.config.api_token.as_deref().unwrap_or("")),
+            )
             .send()
             .await?;
 
@@ -714,16 +904,30 @@ impl RigettiBackend {
     }
 
     async fn get_rigetti_job_result(&self, job_id: &str) -> Result<ExecutionResult> {
-        let url = format!("{}/jobs/{}/results", self.config.api_url.as_deref().unwrap_or("https://qcs.rigetti.com"), job_id);
+        let url = format!(
+            "{}/jobs/{}/results",
+            self.config
+                .api_url
+                .as_deref()
+                .unwrap_or("https://qcs.rigetti.com"),
+            job_id
+        );
 
-        let response = self.client
+        let response = self
+            .client
             .get(&url)
-            .header("Authorization", format!("Bearer {}", self.config.api_token.as_deref().unwrap_or("")))
+            .header(
+                "Authorization",
+                format!("Bearer {}", self.config.api_token.as_deref().unwrap_or("")),
+            )
             .send()
             .await?;
 
         if !response.status().is_success() {
-            return Err(anyhow!("Failed to get Rigetti job result: {}", response.text().await?));
+            return Err(anyhow!(
+                "Failed to get Rigetti job result: {}",
+                response.text().await?
+            ));
         }
 
         let result: RigettiJobResult = response.json().await?;

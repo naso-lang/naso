@@ -10,17 +10,17 @@
 #[cfg(feature = "llvm")]
 use crate::codegen::error::{CodegenError, CodegenResult};
 #[cfg(feature = "llvm")]
-use crate::codegen::llvm::module_builder::{LLVMModuleBuilder, CalleeInfo};
+use crate::codegen::llvm::module_builder::{CalleeInfo, LLVMModuleBuilder};
 #[cfg(feature = "llvm")]
 use crate::codegen::llvm::value_builder::LlvmValueBuilder;
 #[cfg(feature = "llvm")]
 use crate::ir::pir_types::PirExpr;
 #[cfg(feature = "llvm")]
-use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
+use inkwell::AddressSpace;
 #[cfg(feature = "llvm")]
 use inkwell::types::BasicType;
 #[cfg(feature = "llvm")]
-use inkwell::AddressSpace;
+use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 #[cfg(feature = "llvm")]
 use std::collections::HashMap;
 
@@ -69,8 +69,8 @@ impl<'ctx> AsyncFfiFunctions<'ctx> {
             ],
             false,
         );
-        let naso_read_async = module_builder
-            .get_or_declare_ffi_function("naso_read_async", read_async_fn_type)?;
+        let naso_read_async =
+            module_builder.get_or_declare_ffi_function("naso_read_async", read_async_fn_type)?;
 
         // naso_write_async(fd: u64, buf_ptr: *const u8, len: u64, callback: *mut u8) -> u64
         let write_async_fn_type = int_type.fn_type(
@@ -82,8 +82,8 @@ impl<'ctx> AsyncFfiFunctions<'ctx> {
             ],
             false,
         );
-        let naso_write_async = module_builder
-            .get_or_declare_ffi_function("naso_write_async", write_async_fn_type)?;
+        let naso_write_async =
+            module_builder.get_or_declare_ffi_function("naso_write_async", write_async_fn_type)?;
 
         // naso_tcp_accept_async(listener_fd: u64, out_ptr: *mut u64, out_len: u64, callback: *mut u8, callback_len: u64) -> u64
         let accept_async_fn_type = int_type.fn_type(
@@ -101,8 +101,7 @@ impl<'ctx> AsyncFfiFunctions<'ctx> {
 
         // naso_yield() -> u64
         let yield_fn_type = int_type.fn_type(&[], false);
-        let naso_yield = module_builder
-            .get_or_declare_ffi_function("naso_yield", yield_fn_type)?;
+        let naso_yield = module_builder.get_or_declare_ffi_function("naso_yield", yield_fn_type)?;
 
         // naso_check_read_completion(fd: u64) -> u64
         let check_read_fn_type = int_type.fn_type(&[int_type.into()], false);
@@ -121,20 +120,16 @@ impl<'ctx> AsyncFfiFunctions<'ctx> {
 
         // io_uring variants
         // naso_read_uring(fd: u64, buf_ptr: *mut u8, len: u64, callback: *mut u8) -> u64
-        let naso_read_uring = module_builder
-            .get_or_declare_ffi_function("naso_read_uring", read_async_fn_type)?;
+        let naso_read_uring =
+            module_builder.get_or_declare_ffi_function("naso_read_uring", read_async_fn_type)?;
 
         // naso_write_uring(fd: u64, buf_ptr: *const u8, len: u64, callback: *mut u8) -> u64
-        let naso_write_uring = module_builder
-            .get_or_declare_ffi_function("naso_write_uring", write_async_fn_type)?;
+        let naso_write_uring =
+            module_builder.get_or_declare_ffi_function("naso_write_uring", write_async_fn_type)?;
 
         // naso_tcp_accept_uring(listener_fd: u64, out_ptr: *mut u64, callback: *mut u8) -> u64
         let accept_uring_fn_type = int_type.fn_type(
-            &[
-                int_type.into(),
-                ptr_type.into(),
-                i8_ptr_type.into(),
-            ],
+            &[int_type.into(), ptr_type.into(), i8_ptr_type.into()],
             false,
         );
         let naso_tcp_accept_uring = module_builder
@@ -167,7 +162,9 @@ fn build_null_callback_ptr<'ctx>(
     let null_ptr = value_builder
         .builder()
         .build_int_to_ptr(zero, i8_ptr_type, "null_callback")
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
     Ok(null_ptr)
 }
 
@@ -209,25 +206,21 @@ pub fn gen_naso_read_async<'ctx>(
     let i8_ptr_type = value_builder
         .type_lowering()
         .ptr_type(i8_type.into(), AddressSpace::from(0));
-    
-    let callback_ptr = callback.unwrap_or_else(|| 
-        build_null_callback_ptr(value_builder, i8_ptr_type).unwrap()
-    );
-    
+
+    let callback_ptr =
+        callback.unwrap_or_else(|| build_null_callback_ptr(value_builder, i8_ptr_type).unwrap());
+
     let result = value_builder
         .builder()
         .build_call(
             ffi.naso_read_async,
-            &[
-                fd.into(),
-                buf_ptr.into(),
-                len.into(),
-                callback_ptr.into(),
-            ],
+            &[fd.into(), buf_ptr.into(), len.into(), callback_ptr.into()],
             "naso_read_async",
         )
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     extract_int_result(result, "naso_read_async")
 }
 
@@ -250,25 +243,21 @@ pub fn gen_naso_write_async<'ctx>(
     let i8_ptr_type = value_builder
         .type_lowering()
         .ptr_type(i8_type.into(), AddressSpace::from(0));
-    
-    let callback_ptr = callback.unwrap_or_else(|| 
-        build_null_callback_ptr(value_builder, i8_ptr_type).unwrap()
-    );
-    
+
+    let callback_ptr =
+        callback.unwrap_or_else(|| build_null_callback_ptr(value_builder, i8_ptr_type).unwrap());
+
     let result = value_builder
         .builder()
         .build_call(
             ffi.naso_write_async,
-            &[
-                fd.into(),
-                buf_ptr.into(),
-                len.into(),
-                callback_ptr.into(),
-            ],
+            &[fd.into(), buf_ptr.into(), len.into(), callback_ptr.into()],
             "naso_write_async",
         )
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     extract_int_result(result, "naso_write_async")
 }
 
@@ -293,13 +282,12 @@ pub fn gen_naso_tcp_accept_async<'ctx>(
     let int_type = value_builder
         .type_lowering()
         .int_type(crate::codegen::abi::IntWidth::I64);
-    
-    let callback_ptr = callback.unwrap_or_else(|| 
-        build_null_callback_ptr(value_builder, i8_ptr_type).unwrap()
-    );
-    
+
+    let callback_ptr =
+        callback.unwrap_or_else(|| build_null_callback_ptr(value_builder, i8_ptr_type).unwrap());
+
     let out_len = int_type.const_int(16, false); // 2 * u64 = 16 bytes
-    
+
     let result = value_builder
         .builder()
         .build_call(
@@ -313,8 +301,10 @@ pub fn gen_naso_tcp_accept_async<'ctx>(
             ],
             "naso_tcp_accept_async",
         )
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     extract_int_result(result, "naso_tcp_accept_async")
 }
 
@@ -330,8 +320,10 @@ pub fn gen_await_yield<'ctx>(
     let result = value_builder
         .builder()
         .build_call(ffi.naso_yield, &[], "naso_yield")
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     extract_int_result(result, "naso_yield")
 }
 
@@ -350,51 +342,61 @@ pub fn gen_poll_read_completion<'ctx>(
         .type_lowering()
         .int_type(crate::codegen::abi::IntWidth::I64);
     let context = value_builder.type_lowering().context();
-    
+
     // Create basic blocks for the polling loop
     let loop_cond_block = context.append_basic_block(current_function, "poll_read.cond");
     let loop_body_block = context.append_basic_block(current_function, "poll_read.body");
     let loop_done_block = context.append_basic_block(current_function, "poll_read.done");
-    
+
     // Branch to condition check
-    value_builder.builder().build_unconditional_branch(loop_cond_block)
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+    value_builder
+        .builder()
+        .build_unconditional_branch(loop_cond_block)
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     // Condition block: call naso_check_read_completion
     value_builder.builder().position_at_end(loop_cond_block);
     let check_result = value_builder
         .builder()
-        .build_call(
-            ffi.naso_check_read_completion,
-            &[fd.into()],
-            "check_read",
-        )
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+        .build_call(ffi.naso_check_read_completion, &[fd.into()], "check_read")
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     let check_val = extract_int_result(check_result, "naso_check_read_completion")?;
-    
+
     // Compare result with 1 (completed)
     let one = int_type.const_int(1, false);
     let completed = value_builder
         .builder()
         .build_int_compare(inkwell::IntPredicate::EQ, check_val, one, "read_completed")
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     // Branch: if completed -> done, else -> body (yield and loop)
     value_builder
         .builder()
         .build_conditional_branch(completed, loop_done_block, loop_body_block)
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     // Body block: yield and loop back
     value_builder.builder().position_at_end(loop_body_block);
     let _ = gen_await_yield(ffi, value_builder)?;
-    value_builder.builder().build_unconditional_branch(loop_cond_block)
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+    value_builder
+        .builder()
+        .build_unconditional_branch(loop_cond_block)
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     // Done block
     value_builder.builder().position_at_end(loop_done_block);
-    
+
     Ok(())
 }
 
@@ -410,44 +412,54 @@ pub fn gen_poll_write_completion<'ctx>(
         .type_lowering()
         .int_type(crate::codegen::abi::IntWidth::I64);
     let context = value_builder.type_lowering().context();
-    
+
     let loop_cond_block = context.append_basic_block(current_function, "poll_write.cond");
     let loop_body_block = context.append_basic_block(current_function, "poll_write.body");
     let loop_done_block = context.append_basic_block(current_function, "poll_write.done");
-    
-    value_builder.builder().build_unconditional_branch(loop_cond_block)
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+
+    value_builder
+        .builder()
+        .build_unconditional_branch(loop_cond_block)
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     value_builder.builder().position_at_end(loop_cond_block);
     let check_result = value_builder
         .builder()
-        .build_call(
-            ffi.naso_check_write_completion,
-            &[fd.into()],
-            "check_write",
-        )
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+        .build_call(ffi.naso_check_write_completion, &[fd.into()], "check_write")
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     let check_val = extract_int_result(check_result, "naso_check_write_completion")?;
-    
+
     let one = int_type.const_int(1, false);
     let completed = value_builder
         .builder()
         .build_int_compare(inkwell::IntPredicate::EQ, check_val, one, "write_completed")
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     value_builder
         .builder()
         .build_conditional_branch(completed, loop_done_block, loop_body_block)
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     value_builder.builder().position_at_end(loop_body_block);
     let _ = gen_await_yield(ffi, value_builder)?;
-    value_builder.builder().build_unconditional_branch(loop_cond_block)
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+    value_builder
+        .builder()
+        .build_unconditional_branch(loop_cond_block)
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     value_builder.builder().position_at_end(loop_done_block);
-    
+
     Ok(())
 }
 
@@ -463,14 +475,18 @@ pub fn gen_poll_accept_completion<'ctx>(
         .type_lowering()
         .int_type(crate::codegen::abi::IntWidth::I64);
     let context = value_builder.type_lowering().context();
-    
+
     let loop_cond_block = context.append_basic_block(current_function, "poll_accept.cond");
     let loop_body_block = context.append_basic_block(current_function, "poll_accept.body");
     let loop_done_block = context.append_basic_block(current_function, "poll_accept.done");
-    
-    value_builder.builder().build_unconditional_branch(loop_cond_block)
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+
+    value_builder
+        .builder()
+        .build_unconditional_branch(loop_cond_block)
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     value_builder.builder().position_at_end(loop_cond_block);
     let check_result = value_builder
         .builder()
@@ -479,28 +495,43 @@ pub fn gen_poll_accept_completion<'ctx>(
             &[listener_fd.into()],
             "check_accept",
         )
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     let check_val = extract_int_result(check_result, "naso_check_accept_completion")?;
-    
+
     let one = int_type.const_int(1, false);
     let completed = value_builder
         .builder()
-        .build_int_compare(inkwell::IntPredicate::EQ, check_val, one, "accept_completed")
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+        .build_int_compare(
+            inkwell::IntPredicate::EQ,
+            check_val,
+            one,
+            "accept_completed",
+        )
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     value_builder
         .builder()
         .build_conditional_branch(completed, loop_done_block, loop_body_block)
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     value_builder.builder().position_at_end(loop_body_block);
     let _ = gen_await_yield(ffi, value_builder)?;
-    value_builder.builder().build_unconditional_branch(loop_cond_block)
-        .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-    
+    value_builder
+        .builder()
+        .build_unconditional_branch(loop_cond_block)
+        .map_err(|e| {
+            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+        })?;
+
     value_builder.builder().position_at_end(loop_done_block);
-    
+
     Ok(())
 }
 
@@ -524,25 +555,21 @@ pub mod io_uring {
         let i8_ptr_type = value_builder
             .type_lowering()
             .ptr_type(i8_type.into(), AddressSpace::from(0));
-        
-        let callback_ptr = callback.unwrap_or_else(|| 
-        build_null_callback_ptr(value_builder, i8_ptr_type).unwrap()
-    );
-        
+
+        let callback_ptr = callback
+            .unwrap_or_else(|| build_null_callback_ptr(value_builder, i8_ptr_type).unwrap());
+
         let result = value_builder
             .builder()
             .build_call(
                 ffi.naso_read_uring,
-                &[
-                    fd.into(),
-                    buf_ptr.into(),
-                    len.into(),
-                    callback_ptr.into(),
-                ],
+                &[fd.into(), buf_ptr.into(), len.into(), callback_ptr.into()],
                 "naso_read_uring",
             )
-            .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-        
+            .map_err(|e| {
+                CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+            })?;
+
         extract_int_result(result, "naso_read_uring")
     }
 
@@ -561,25 +588,21 @@ pub mod io_uring {
         let i8_ptr_type = value_builder
             .type_lowering()
             .ptr_type(i8_type.into(), AddressSpace::from(0));
-        
-        let callback_ptr = callback.unwrap_or_else(|| 
-        build_null_callback_ptr(value_builder, i8_ptr_type).unwrap()
-    );
-        
+
+        let callback_ptr = callback
+            .unwrap_or_else(|| build_null_callback_ptr(value_builder, i8_ptr_type).unwrap());
+
         let result = value_builder
             .builder()
             .build_call(
                 ffi.naso_write_uring,
-                &[
-                    fd.into(),
-                    buf_ptr.into(),
-                    len.into(),
-                    callback_ptr.into(),
-                ],
+                &[fd.into(), buf_ptr.into(), len.into(), callback_ptr.into()],
                 "naso_write_uring",
             )
-            .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-        
+            .map_err(|e| {
+                CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+            })?;
+
         extract_int_result(result, "naso_write_uring")
     }
 
@@ -597,24 +620,21 @@ pub mod io_uring {
         let i8_ptr_type = value_builder
             .type_lowering()
             .ptr_type(i8_type.into(), AddressSpace::from(0));
-        
-        let callback_ptr = callback.unwrap_or_else(|| 
-        build_null_callback_ptr(value_builder, i8_ptr_type).unwrap()
-    );
-        
+
+        let callback_ptr = callback
+            .unwrap_or_else(|| build_null_callback_ptr(value_builder, i8_ptr_type).unwrap());
+
         let result = value_builder
             .builder()
             .build_call(
                 ffi.naso_tcp_accept_uring,
-                &[
-                    listener_fd.into(),
-                    out_ptr.into(),
-                    callback_ptr.into(),
-                ],
+                &[listener_fd.into(), out_ptr.into(), callback_ptr.into()],
                 "naso_tcp_accept_uring",
             )
-            .map_err(|e| CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default()))?;
-        
+            .map_err(|e| {
+                CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+            })?;
+
         extract_int_result(result, "naso_tcp_accept_uring")
     }
 }

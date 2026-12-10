@@ -625,7 +625,21 @@ impl Gate {
                 let q = Complex::expi(theta / 2.0);
                 [p, Complex::ZERO, Complex::ZERO, q]
             }
-            Gate::Cx | Gate::Cz | Gate::Cy | Gate::Ccx | Gate::Swap | Gate::Crx(_) | Gate::Cry(_) | Gate::Crz(_) | Gate::Rxx(_) | Gate::Ryy(_) | Gate::Rzz(_) | Gate::Cphase(_) | Gate::Iswap | Gate::IswapDag | Gate::Cswap => return None,
+            Gate::Cx
+            | Gate::Cz
+            | Gate::Cy
+            | Gate::Ccx
+            | Gate::Swap
+            | Gate::Crx(_)
+            | Gate::Cry(_)
+            | Gate::Crz(_)
+            | Gate::Rxx(_)
+            | Gate::Ryy(_)
+            | Gate::Rzz(_)
+            | Gate::Cphase(_)
+            | Gate::Iswap
+            | Gate::IswapDag
+            | Gate::Cswap => return None,
         })
     }
 
@@ -867,7 +881,7 @@ impl Gate {
                     out[index ^ tbit] = coefficient * *amp;
                 }
             }
-                        // Controlled rotations: apply the 2-qubit unitary directly
+            // Controlled rotations: apply the 2-qubit unitary directly
             Gate::Crx(theta) => {
                 let c = (theta / 2.0).cos();
                 let s = (theta / 2.0).sin();
@@ -931,16 +945,22 @@ impl Gate {
                     let idx10 = idx00 | cbit;
                     let idx11 = idx00 | cbit | tbit;
                     if (b0, b1) == (false, false) {
-                        out[idx00] = Complex::real(c) * source[idx00] - Complex::I.scale(s) * source[idx11];
-                        out[idx11] = -Complex::I.scale(s) * source[idx00] + Complex::real(c) * source[idx11];
+                        out[idx00] =
+                            Complex::real(c) * source[idx00] - Complex::I.scale(s) * source[idx11];
+                        out[idx11] =
+                            -Complex::I.scale(s) * source[idx00] + Complex::real(c) * source[idx11];
                     } else if (b0, b1) == (true, true) {
                         // already handled above
                     } else if (b0, b1) == (false, true) {
-                        out[idx01] = Complex::real(c) * source[idx01] - Complex::I.scale(s) * source[idx10];
-                        out[idx10] = -Complex::I.scale(s) * source[idx01] + Complex::real(c) * source[idx10];
+                        out[idx01] =
+                            Complex::real(c) * source[idx01] - Complex::I.scale(s) * source[idx10];
+                        out[idx10] =
+                            -Complex::I.scale(s) * source[idx01] + Complex::real(c) * source[idx10];
                     } else if (b0, b1) == (true, false) {
-                        out[idx10] = Complex::real(c) * source[idx10] - Complex::I.scale(s) * source[idx01];
-                        out[idx01] = -Complex::I.scale(s) * source[idx10] + Complex::real(c) * source[idx01];
+                        out[idx10] =
+                            Complex::real(c) * source[idx10] - Complex::I.scale(s) * source[idx01];
+                        out[idx01] =
+                            -Complex::I.scale(s) * source[idx10] + Complex::real(c) * source[idx01];
                     }
                 }
             }
@@ -955,16 +975,22 @@ impl Gate {
                     let idx10 = idx00 | cbit;
                     let idx11 = idx00 | cbit | tbit;
                     if (b0, b1) == (false, false) {
-                        out[idx00] = Complex::real(c) * source[idx00] + Complex::I.scale(s) * source[idx11];
-                        out[idx11] = Complex::I.scale(s) * source[idx00] + Complex::real(c) * source[idx11];
+                        out[idx00] =
+                            Complex::real(c) * source[idx00] + Complex::I.scale(s) * source[idx11];
+                        out[idx11] =
+                            Complex::I.scale(s) * source[idx00] + Complex::real(c) * source[idx11];
                     } else if (b0, b1) == (true, true) {
                         // already handled above
                     } else if (b0, b1) == (false, true) {
-                        out[idx01] = Complex::real(c) * source[idx01] - Complex::I.scale(s) * source[idx10];
-                        out[idx10] = -Complex::I.scale(s) * source[idx01] + Complex::real(c) * source[idx10];
+                        out[idx01] =
+                            Complex::real(c) * source[idx01] - Complex::I.scale(s) * source[idx10];
+                        out[idx10] =
+                            -Complex::I.scale(s) * source[idx01] + Complex::real(c) * source[idx10];
                     } else if (b0, b1) == (true, false) {
-                        out[idx10] = Complex::real(c) * source[idx10] - Complex::I.scale(s) * source[idx01];
-                        out[idx01] = -Complex::I.scale(s) * source[idx10] + Complex::real(c) * source[idx01];
+                        out[idx10] =
+                            Complex::real(c) * source[idx10] - Complex::I.scale(s) * source[idx01];
+                        out[idx01] =
+                            -Complex::I.scale(s) * source[idx10] + Complex::real(c) * source[idx01];
                     }
                 }
             }
@@ -987,11 +1013,7 @@ impl Gate {
                 for (index, amp) in source.iter().enumerate() {
                     let b0 = (index & cbit) != 0;
                     let b1 = (index & tbit) != 0;
-                    out[index] = if b0 && b1 {
-                        p * *amp
-                    } else {
-                        *amp
-                    };
+                    out[index] = if b0 && b1 { p * *amp } else { *amp };
                 }
             }
             // iSwap: swap with phase

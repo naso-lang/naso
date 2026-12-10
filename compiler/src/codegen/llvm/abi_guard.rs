@@ -175,8 +175,11 @@ pub fn emit_abi_guard<'ctx>(
     declare_violation_runtime(type_lowering, module)?;
 
     for slot in &slots {
-        let violation_null =
-            append_block(type_lowering.context(), function, &format!("naso.abi.null.{}", slot.name));
+        let violation_null = append_block(
+            type_lowering.context(),
+            function,
+            &format!("naso.abi.null.{}", slot.name),
+        );
         let after_null = append_block(
             type_lowering.context(),
             function,
@@ -215,8 +218,11 @@ pub fn emit_abi_guard<'ctx>(
         // 2. SHORT. `slt`, not `ne`: a caller whose buffer is LARGER than the
         // declared extent is running a correct program, and refusing it would be
         // the guard inventing a rule. See the module doc.
-        let violation_short =
-            append_block(type_lowering.context(), function, &format!("naso.abi.short.{}", slot.name));
+        let violation_short = append_block(
+            type_lowering.context(),
+            function,
+            &format!("naso.abi.short.{}", slot.name),
+        );
         let after_short = append_block(
             type_lowering.context(),
             function,
@@ -363,7 +369,10 @@ fn declare_violation_runtime<'ctx>(
     type_lowering: &LlvmTypeLowering<'ctx>,
     module: &LlvmModule<'ctx>,
 ) -> CodegenResult<()> {
-    let ptr_type = type_lowering.ptr_type(type_lowering.context().i8_type().into(), AddressSpace::from(0));
+    let ptr_type = type_lowering.ptr_type(
+        type_lowering.context().i8_type().into(),
+        AddressSpace::from(0),
+    );
 
     if module.get_function("exit").is_none() {
         let exit_type = type_lowering
@@ -385,7 +394,9 @@ fn declare_violation_runtime<'ctx>(
         }
         exit_fn.add_attribute(
             AttributeLoc::Function,
-            type_lowering.context().create_enum_attribute(noreturn_kind, 0),
+            type_lowering
+                .context()
+                .create_enum_attribute(noreturn_kind, 0),
         );
     }
 
@@ -430,7 +441,9 @@ fn emit_violation<'ctx>(
         .ok_or_else(|| CodegenError::InternalError("stderr was not declared".to_string()))?;
     let stderr_ptr: PointerValue<'ctx> = builder
         .build_load(
-            type_lowering.context().ptr_type(inkwell::AddressSpace::default()),
+            type_lowering
+                .context()
+                .ptr_type(inkwell::AddressSpace::default()),
             stderr_global.as_pointer_value(),
             "stderr",
         )

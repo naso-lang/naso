@@ -74,10 +74,14 @@ fn print_usage() {
     eprintln!("  watch <file>          Hot reload — recompile on file change");
     eprintln!("  test                  Run tests in current directory");
     eprintln!("  build [options] <file>  Build program to target");
-    eprintln!("  pkg <subcommand>      Package manager (add, remove, install, update, publish, search, info)");
+    eprintln!(
+        "  pkg <subcommand>      Package manager (add, remove, install, update, publish, search, info)"
+    );
     eprintln!("  ci <subcommand>       CI/CD templates (init, github, gitlab)");
     eprintln!("Build options:");
-    eprintln!("  --target <llvm|qir|wgsl|wasm-gc|wasm-component|distributed>  Target backend (default: llvm)");
+    eprintln!(
+        "  --target <llvm|qir|wgsl|wasm-gc|wasm-component|distributed>  Target backend (default: llvm)"
+    );
     // `cranelift` is still accepted by the parser so existing scripts do not break on
     // an unknown-target error, but it is not a working backend and says so itself.
     eprintln!(
@@ -85,11 +89,15 @@ fn print_usage() {
     );
     eprintln!("  -o, --output <file>            Output file path");
     eprintln!("  --opt <0|1|2|3>                Optimization level (default: 2)");
-    eprintln!("  --triple <target>              Target triple (host, nvptx64, wasm32, wasm32-gc, wasm32-wasip1, wasm32-wasip2, wasm32-wasip3, aarch64)");
+    eprintln!(
+        "  --triple <target>              Target triple (host, nvptx64, wasm32, wasm32-gc, wasm32-wasip1, wasm32-wasip2, wasm32-wasip3, aarch64)"
+    );
     eprintln!("  --debug                        Emit debug information");
     eprintln!("Verification options:");
     eprintln!("  --verify                       Run formal verification after type checking");
-    eprintln!("  --verify-mode <MODE>           Verification mode: all, uncomputation, linearity, obligations (default: all)");
+    eprintln!(
+        "  --verify-mode <MODE>           Verification mode: all, uncomputation, linearity, obligations (default: all)"
+    );
     eprintln!("  --verify-jobs <N>              Parallel verification jobs (0 = auto, default: 0)");
     eprintln!("  --verify-timeout <MS>          Solver timeout in milliseconds (default: 30000)");
 }
@@ -152,13 +160,13 @@ fn run_frontend_command(command: &str, file: &str) {
 
 fn run_repl() {
     use std::io::{self, Write};
-    
+
     println!("Naso REPL — type :quit to exit, :help for commands");
     println!("Commands: :quit, :help, :parse, :tokens, :check, :type");
-    
+
     let mut input = String::new();
     let mut multiline = String::new();
-    
+
     loop {
         if multiline.is_empty() {
             print!("naso> ");
@@ -166,14 +174,14 @@ fn run_repl() {
             print!("...> ");
         }
         io::stdout().flush().unwrap();
-        
+
         input.clear();
         if io::stdin().read_line(&mut input).is_err() {
             break;
         }
-        
+
         let line = input.trim();
-        
+
         // Handle REPL commands
         if line.starts_with(':') {
             match line {
@@ -197,7 +205,8 @@ fn run_repl() {
                     if multiline.is_empty() && !input.trim().is_empty() {
                         match parse_program(&input) {
                             Ok(program) => {
-                                let json = serde_json::to_string_pretty(&program).expect("serialize");
+                                let json =
+                                    serde_json::to_string_pretty(&program).expect("serialize");
                                 println!("{json}");
                             }
                             Err(e) => eprintln!("Parse error: {e}"),
@@ -205,7 +214,8 @@ fn run_repl() {
                     } else if !multiline.is_empty() {
                         match parse_program(&multiline) {
                             Ok(program) => {
-                                let json = serde_json::to_string_pretty(&program).expect("serialize");
+                                let json =
+                                    serde_json::to_string_pretty(&program).expect("serialize");
                                 println!("{json}");
                             }
                             Err(e) => eprintln!("Parse error: {e}"),
@@ -215,7 +225,11 @@ fn run_repl() {
                     }
                 }
                 ":tokens" => {
-                    let source = if multiline.is_empty() { &input } else { &multiline };
+                    let source = if multiline.is_empty() {
+                        &input
+                    } else {
+                        &multiline
+                    };
                     let tokens = Lexer::lex(source);
                     for tok in &tokens {
                         let kind_name = format!("{:?}", tok.kind);
@@ -231,7 +245,11 @@ fn run_repl() {
                     }
                 }
                 ":check" => {
-                    let source = if multiline.is_empty() { &input } else { &multiline };
+                    let source = if multiline.is_empty() {
+                        &input
+                    } else {
+                        &multiline
+                    };
                     let mut program = match parse_program(source) {
                         Ok(p) => p,
                         Err(e) => {
@@ -249,7 +267,11 @@ fn run_repl() {
                     }
                 }
                 ":type" => {
-                    let source = if multiline.is_empty() { &input } else { &multiline };
+                    let source = if multiline.is_empty() {
+                        &input
+                    } else {
+                        &multiline
+                    };
                     let mut program = match parse_program(source) {
                         Ok(p) => p,
                         Err(e) => {
@@ -274,7 +296,7 @@ fn run_repl() {
             multiline.clear();
             continue;
         }
-        
+
         // Accumulate multi-line input
         if multiline.is_empty() {
             multiline.push_str(line);
@@ -282,7 +304,7 @@ fn run_repl() {
             multiline.push('\n');
             multiline.push_str(line);
         }
-        
+
         // Check if input is complete (simple heuristic: balanced braces/parens)
         // For now, empty line submits
         if line.is_empty() && !multiline.is_empty() {
@@ -295,7 +317,7 @@ fn run_repl() {
                     continue;
                 }
             };
-            
+
             let result = check_program(&mut program);
             if !result.errors.is_empty() {
                 for e in &result.errors {
@@ -304,7 +326,7 @@ fn run_repl() {
             } else {
                 println!("OK (execution not yet implemented)");
             }
-            
+
             multiline.clear();
         }
     }
@@ -314,10 +336,10 @@ fn run_repl() {
 fn run_init(args: &[String]) {
     use std::fs;
     use std::path::PathBuf;
-    
+
     let mut project_name = None;
     let mut force = false;
-    
+
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -337,26 +359,29 @@ fn run_init(args: &[String]) {
         }
         i += 1;
     }
-    
+
     let project_name = project_name.unwrap_or_else(|| {
         eprintln!("Usage: naso init <project-name> [-f|--force]");
         std::process::exit(1);
     });
-    
+
     let project_dir = PathBuf::from(&project_name);
-    
+
     if project_dir.exists() && !force {
-        eprintln!("Directory '{}' already exists. Use -f to overwrite.", project_name);
+        eprintln!(
+            "Directory '{}' already exists. Use -f to overwrite.",
+            project_name
+        );
         std::process::exit(1);
     }
-    
+
     // Create project structure
     let src_dir = project_dir.join("src");
     fs::create_dir_all(&src_dir).unwrap_or_else(|e| {
         eprintln!("Failed to create project directory: {e}");
         std::process::exit(1);
     });
-    
+
     // Create main.naso
     let main_naso = r#"// Naso web server example
 // Run: naso build src/main.naso -o main
@@ -377,14 +402,15 @@ fn main() -> () {
     ()
 }
 "#;
-    
+
     fs::write(src_dir.join("main.naso"), main_naso).unwrap_or_else(|e| {
         eprintln!("Failed to write main.naso: {e}");
         std::process::exit(1);
     });
-    
+
     // Create naso.toml (optional config, mostly for metadata)
-    let naso_toml = format!(r#"[project]
+    let naso_toml = format!(
+        r#"[project]
 name = "{}"
 version = "0.1.0"
 description = "Naso web service"
@@ -396,13 +422,15 @@ opt = 2
 [dependencies]
 # Add dependencies here
 # naso-ffi = {{ path = "../crates/naso-ffi" }}
-"#, project_name);
-    
+"#,
+        project_name
+    );
+
     fs::write(project_dir.join("naso.toml"), naso_toml).unwrap_or_else(|e| {
         eprintln!("Failed to write naso.toml: {e}");
         std::process::exit(1);
     });
-    
+
     // Create .gitignore
     let gitignore = r#"# Build artifacts
 target/
@@ -423,14 +451,15 @@ main
 # OS
 .DS_Store
 "#;
-    
+
     fs::write(project_dir.join(".gitignore"), gitignore).unwrap_or_else(|e| {
         eprintln!("Failed to write .gitignore: {e}");
         std::process::exit(1);
     });
-    
+
     // Create README.md
-    let readme = format!(r#"# {}
+    let readme = format!(
+        r#"# {}
 
 Naso web service — zero-config, single binary.
 
@@ -472,13 +501,15 @@ naso build src/main.naso -o {}
 - Naso language: https://nasolang.org
 - QTT (Quantity-Typed Types): eliminates borrow checker
 - Linear async: no Pin/Send/Sync
-"#, project_name, project_name, project_name, project_name, project_name);
-    
+"#,
+        project_name, project_name, project_name, project_name, project_name
+    );
+
     fs::write(project_dir.join("README.md"), readme).unwrap_or_else(|e| {
         eprintln!("Failed to write README.md: {e}");
         std::process::exit(1);
     });
-    
+
     println!("Created Naso project '{}'", project_name);
     println!("  {}/", project_name);
     println!("  ├── naso.toml");
@@ -498,32 +529,30 @@ fn run_watch(file: &str) {
     use std::fs;
     use std::path::PathBuf;
     use std::time::Duration;
-    
+
     let file_path = PathBuf::from(file);
     if !file_path.exists() {
         eprintln!("File '{}' does not exist", file);
         std::process::exit(1);
     }
-    
+
     let output_name = file_path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("out");
-    
+
     println!("Watching {} for changes... (Ctrl+C to stop)", file);
     println!("Output: {}", output_name);
-    
+
     // Initial build
     build_and_run(&file_path, output_name);
-    
+
     // Watch for changes
-    let mut last_modified = fs::metadata(&file_path)
-        .and_then(|m| m.modified())
-        .ok();
-    
+    let mut last_modified = fs::metadata(&file_path).and_then(|m| m.modified()).ok();
+
     loop {
         std::thread::sleep(Duration::from_millis(500));
-        
+
         if let Ok(metadata) = fs::metadata(&file_path) {
             if let Ok(modified) = metadata.modified() {
                 if last_modified.map_or(true, |last| modified > last) {
@@ -538,16 +567,16 @@ fn run_watch(file: &str) {
 
 fn build_and_run(file_path: &PathBuf, output_name: &str) {
     use std::process::Command;
-    
+
     // Build to LLVM IR
     let build_status = Command::new("/tmp/cargo-target/debug/naso")
         .args(["build", file_path.to_str().unwrap(), "-o", output_name])
         .status();
-    
+
     match build_status {
         Ok(status) if status.success() => {
             println!("✅ Build successful (LLVM IR)");
-            
+
             // Compile IR to object file
             let llc_status = Command::new("/tmp/llvm17/bin/llc")
                 .args([
@@ -557,7 +586,7 @@ fn build_and_run(file_path: &PathBuf, output_name: &str) {
                     &format!("{}.o", output_name),
                 ])
                 .status();
-            
+
             match llc_status {
                 Ok(status) if status.success() => {
                     // Compile entry point wrapper
@@ -568,29 +597,33 @@ fn build_and_run(file_path: &PathBuf, output_name: &str) {
                             .args(["-c", entry_c, "-o", entry_o])
                             .status();
                     }
-                    
+
                     // Link with naso_ffi + entry point
                     let link_status = Command::new("/tmp/llvm17/bin/clang")
                         .args([
                             &format!("{}.o", output_name),
                             entry_o,
                             "/tmp/cargo-target/release/libnaso_ffi.a",
-                            "-o", output_name,
-                            "-lpthread", "-ldl"
+                            "-o",
+                            output_name,
+                            "-lpthread",
+                            "-ldl",
                         ])
                         .status();
-                    
+
                     match link_status {
                         Ok(status) if status.success() => {
                             println!("🔗 Linked successfully");
-                            
+
                             // Run the binary
-                            let run_status = Command::new(format!("./{}", output_name))
-                                .status();
-                            
+                            let run_status = Command::new(format!("./{}", output_name)).status();
+
                             match run_status {
                                 Ok(status) => {
-                                    println!("🏁 Process exited with code: {}", status.code().unwrap_or(-1));
+                                    println!(
+                                        "🏁 Process exited with code: {}",
+                                        status.code().unwrap_or(-1)
+                                    );
                                 }
                                 Err(e) => {
                                     eprintln!("Failed to run binary: {}", e);
@@ -598,7 +631,10 @@ fn build_and_run(file_path: &PathBuf, output_name: &str) {
                             }
                         }
                         Ok(status) => {
-                            eprintln!("❌ Link failed with exit code: {}", status.code().unwrap_or(-1));
+                            eprintln!(
+                                "❌ Link failed with exit code: {}",
+                                status.code().unwrap_or(-1)
+                            );
                         }
                         Err(e) => {
                             eprintln!("Failed to run linker: {}", e);
@@ -606,7 +642,10 @@ fn build_and_run(file_path: &PathBuf, output_name: &str) {
                     }
                 }
                 Ok(status) => {
-                    eprintln!("❌ llc failed with exit code: {}", status.code().unwrap_or(-1));
+                    eprintln!(
+                        "❌ llc failed with exit code: {}",
+                        status.code().unwrap_or(-1)
+                    );
                 }
                 Err(e) => {
                     eprintln!("Failed to run llc: {}", e);
@@ -614,7 +653,10 @@ fn build_and_run(file_path: &PathBuf, output_name: &str) {
             }
         }
         Ok(status) => {
-            eprintln!("❌ Build failed with exit code: {}", status.code().unwrap_or(-1));
+            eprintln!(
+                "❌ Build failed with exit code: {}",
+                status.code().unwrap_or(-1)
+            );
         }
         Err(e) => {
             eprintln!("Failed to run naso build: {}", e);
@@ -627,10 +669,10 @@ fn run_test(args: &[String]) {
     use std::fs;
     use std::path::PathBuf;
     use std::process::Command;
-    
+
     let mut test_file = None;
     let mut verbose = false;
-    
+
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -650,13 +692,13 @@ fn run_test(args: &[String]) {
         }
         i += 1;
     }
-    
+
     // Default to current directory if no file specified
     let test_file = test_file.unwrap_or_else(|| PathBuf::from("."));
-    
+
     println!("🧪 Naso Test Runner");
     println!("===================");
-    
+
     if test_file.is_dir() {
         // Find all .naso files in tests/ directory or *.test.naso files
         let test_files = find_test_files(&test_file);
@@ -664,56 +706,65 @@ fn run_test(args: &[String]) {
             println!("No test files found in {}", test_file.display());
             return;
         }
-        
+
         let mut passed = 0;
         let mut failed = 0;
-        
+
         for file in &test_files {
             println!("\n📝 Testing {}...", file.display());
-            
+
             // Build and run test
             let output_name = file
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("test_out");
-            
+
             let build_status = Command::new("/tmp/cargo-target/debug/naso")
                 .args(["build", file.to_str().unwrap(), "-o", output_name])
                 .status();
-            
+
             match build_status {
                 Ok(status) if status.success() => {
                     // Compile and link
                     let _ = Command::new("/tmp/llvm17/bin/llc")
-                        .args(["-filetype=obj", output_name, "-o", &format!("{}.o", output_name)])
+                        .args([
+                            "-filetype=obj",
+                            output_name,
+                            "-o",
+                            &format!("{}.o", output_name),
+                        ])
                         .status();
-                    
+
                     let _ = Command::new("/tmp/llvm17/bin/clang")
                         .args(["-c", "/tmp/entry.c", "-o", "/tmp/entry.o"])
                         .status();
-                    
+
                     let link_status = Command::new("/tmp/llvm17/bin/clang")
                         .args([
                             &format!("{}.o", output_name),
                             "/tmp/entry.o",
                             "/tmp/cargo-target/release/libnaso_ffi.a",
-                            "-o", output_name,
-                            "-lpthread", "-ldl"
+                            "-o",
+                            output_name,
+                            "-lpthread",
+                            "-ldl",
                         ])
                         .status();
-                    
+
                     match link_status {
                         Ok(status) if status.success() => {
-                            let run_status = Command::new(format!("./{}", output_name))
-                                .status();
-                            
+                            let run_status = Command::new(format!("./{}", output_name)).status();
+
                             match run_status {
                                 Ok(status) if status.success() => {
                                     println!("  ✅ PASSED");
                                     passed += 1;
                                 }
                                 Ok(status) => {
-                                    println!("  ❌ FAILED (exit code: {})", status.code().unwrap_or(-1));
+                                    println!(
+                                        "  ❌ FAILED (exit code: {})",
+                                        status.code().unwrap_or(-1)
+                                    );
                                     failed += 1;
                                 }
                                 Err(e) => {
@@ -734,10 +785,10 @@ fn run_test(args: &[String]) {
                 }
             }
         }
-        
+
         println!("\n===================");
         println!("Results: {} passed, {} failed", passed, failed);
-        
+
         if failed > 0 {
             std::process::exit(1);
         }
@@ -747,42 +798,51 @@ fn run_test(args: &[String]) {
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("test_out");
-        
+
         let build_status = Command::new("/tmp/cargo-target/debug/naso")
             .args(["build", test_file.to_str().unwrap(), "-o", output_name])
             .status();
-        
+
         match build_status {
             Ok(status) if status.success() => {
                 let _ = Command::new("/tmp/llvm17/bin/llc")
-                    .args(["-filetype=obj", output_name, "-o", &format!("{}.o", output_name)])
+                    .args([
+                        "-filetype=obj",
+                        output_name,
+                        "-o",
+                        &format!("{}.o", output_name),
+                    ])
                     .status();
-                
+
                 let _ = Command::new("/tmp/llvm17/bin/clang")
                     .args(["-c", "/tmp/entry.c", "-o", "/tmp/entry.o"])
                     .status();
-                
+
                 let link_status = Command::new("/tmp/llvm17/bin/clang")
                     .args([
                         &format!("{}.o", output_name),
                         "/tmp/entry.o",
                         "/tmp/cargo-target/release/libnaso_ffi.a",
-                        "-o", output_name,
-                        "-lpthread", "-ldl"
+                        "-o",
+                        output_name,
+                        "-lpthread",
+                        "-ldl",
                     ])
                     .status();
-                
+
                 match link_status {
                     Ok(status) if status.success() => {
-                        let run_status = Command::new(format!("./{}", output_name))
-                            .status();
-                        
+                        let run_status = Command::new(format!("./{}", output_name)).status();
+
                         match run_status {
                             Ok(status) if status.success() => {
                                 println!("✅ TEST PASSED");
                             }
                             Ok(status) => {
-                                println!("❌ TEST FAILED (exit code: {})", status.code().unwrap_or(-1));
+                                println!(
+                                    "❌ TEST FAILED (exit code: {})",
+                                    status.code().unwrap_or(-1)
+                                );
                                 std::process::exit(1);
                             }
                             Err(e) => {
@@ -808,7 +868,7 @@ fn run_test(args: &[String]) {
 fn find_test_files(dir: &PathBuf) -> Vec<PathBuf> {
     use std::fs;
     let mut files = Vec::new();
-    
+
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -824,7 +884,7 @@ fn find_test_files(dir: &PathBuf) -> Vec<PathBuf> {
             }
         }
     }
-    
+
     // Also check tests/ subdirectory
     let tests_dir = dir.join("tests");
     if tests_dir.is_dir() {
@@ -841,7 +901,7 @@ fn find_test_files(dir: &PathBuf) -> Vec<PathBuf> {
             }
         }
     }
-    
+
     files
 }
 
@@ -949,7 +1009,7 @@ fn run_wgsl_build_command(args: &[String]) {
         // Find naso-verify binary (in same directory as this executable)
         let current_exe = std::env::current_exe().expect("Failed to get current executable path");
         let naso_verify_bin = current_exe.parent().unwrap().join("naso-verify");
-        
+
         eprintln!("Running formal verification (mode: {verify_mode})...");
         let mut cmd = std::process::Command::new(&naso_verify_bin);
         cmd.arg("--mode").arg(verify_mode);
@@ -958,7 +1018,7 @@ fn run_wgsl_build_command(args: &[String]) {
         }
         cmd.arg("--timeout").arg(verify_timeout.to_string());
         cmd.arg(&input_file);
-        
+
         let status = cmd.status().expect("Failed to run naso verify");
         if !status.success() {
             let code = status.code().unwrap_or(1);
@@ -1112,7 +1172,9 @@ fn run_build_command(args: &[String]) {
             "--verify-mode" => {
                 i += 1;
                 if i >= args.len() {
-                    eprintln!("--verify-mode requires an argument (all, uncomputation, linearity, obligations)");
+                    eprintln!(
+                        "--verify-mode requires an argument (all, uncomputation, linearity, obligations)"
+                    );
                     std::process::exit(1);
                 }
                 verify_mode = &args[i];
@@ -1148,7 +1210,9 @@ fn run_build_command(args: &[String]) {
                     "wasm-component" => Backend::WasmComponent,
                     "distributed" => Backend::Distributed,
                     other => {
-                        eprintln!("Unknown target: {other}. Use llvm, qir, cranelift, wgsl, wasm-gc, wasm-component, or distributed");
+                        eprintln!(
+                            "Unknown target: {other}. Use llvm, qir, cranelift, wgsl, wasm-gc, wasm-component, or distributed"
+                        );
                         std::process::exit(1);
                     }
                 };
@@ -1242,7 +1306,7 @@ fn run_build_command(args: &[String]) {
         // Find naso-verify binary (in same directory as this executable)
         let current_exe = std::env::current_exe().expect("Failed to get current executable path");
         let naso_verify_bin = current_exe.parent().unwrap().join("naso-verify");
-        
+
         // Run naso-verify as a subprocess
         eprintln!("Running formal verification (mode: {verify_mode})...");
         let mut cmd = std::process::Command::new(&naso_verify_bin);
@@ -1252,7 +1316,7 @@ fn run_build_command(args: &[String]) {
         }
         cmd.arg("--timeout").arg(verify_timeout.to_string());
         cmd.arg(&input_file);
-        
+
         let status = cmd.status().expect("Failed to run naso verify");
         if !status.success() {
             let code = status.code().unwrap_or(1);
@@ -1341,17 +1405,15 @@ fn run_build_command(args: &[String]) {
                 print!("{ir}");
             }
         }
-        Backend::Cranelift => {
-            match pipeline.execute_cranelift_jit(&pir_module) {
-                Ok(result) => {
-                    println!("JIT execution result: {result}");
-                }
-                Err(e) => {
-                    eprintln!("Cranelift JIT error: {e}");
-                    std::process::exit(1);
-                }
+        Backend::Cranelift => match pipeline.execute_cranelift_jit(&pir_module) {
+            Ok(result) => {
+                println!("JIT execution result: {result}");
             }
-        }
+            Err(e) => {
+                eprintln!("Cranelift JIT error: {e}");
+                std::process::exit(1);
+            }
+        },
         Backend::WasmGc => {
             let ir = match pipeline.emit_wasm_gc(&pir_module) {
                 Ok(ir) => ir,
@@ -1413,300 +1475,298 @@ fn run_build_command(args: &[String]) {
 
 /// `naso pkg` — Package manager commands
 fn run_pkg_command(args: &[String]) {
-            use std::fs;
-            use std::path::PathBuf;
-    
-            if args.is_empty() {
-                eprintln!("Usage: naso pkg <subcommand> [args]");
-                eprintln!();
-                eprintln!("Subcommands:");
-                eprintln!("  add <name>[@version]     Add dependency to naso.toml");
-                eprintln!("  remove <name>            Remove dependency from naso.toml");
-                eprintln!("  install                  Install all dependencies (generates naso.lock)");
-                eprintln!("  update                   Update dependencies to latest versions");
-                eprintln!("  publish [path]           Publish package to registry");
-                eprintln!("  search <query>           Search registry for packages");
-                eprintln!("  info <name>              Show package information");
-                eprintln!("  yank <name> <version>    Yank a published version");
-                eprintln!("  unyank <name> <version>  Unyank a published version");
-                eprintln!("  owners <name>            List package owners");
-                eprintln!("  owner-add <name> <user>  Add package owner");
-                eprintln!("  owner-remove <name> <user>  Remove package owner");
+    use std::fs;
+    use std::path::PathBuf;
+
+    if args.is_empty() {
+        eprintln!("Usage: naso pkg <subcommand> [args]");
+        eprintln!();
+        eprintln!("Subcommands:");
+        eprintln!("  add <name>[@version]     Add dependency to naso.toml");
+        eprintln!("  remove <name>            Remove dependency from naso.toml");
+        eprintln!("  install                  Install all dependencies (generates naso.lock)");
+        eprintln!("  update                   Update dependencies to latest versions");
+        eprintln!("  publish [path]           Publish package to registry");
+        eprintln!("  search <query>           Search registry for packages");
+        eprintln!("  info <name>              Show package information");
+        eprintln!("  yank <name> <version>    Yank a published version");
+        eprintln!("  unyank <name> <version>  Unyank a published version");
+        eprintln!("  owners <name>            List package owners");
+        eprintln!("  owner-add <name> <user>  Add package owner");
+        eprintln!("  owner-remove <name> <user>  Remove package owner");
+        std::process::exit(1);
+    }
+
+    let subcommand = &args[0];
+
+    match subcommand.as_str() {
+        "add" => {
+            if args.len() < 2 {
+                eprintln!("Usage: naso pkg add <name>[@version]");
                 std::process::exit(1);
             }
-    
-            let subcommand = &args[0];
-    
-            match subcommand.as_str() {
-                "add" => {
-                    if args.len() < 2 {
-                        eprintln!("Usage: naso pkg add <name>[@version]");
+            let spec = &args[1];
+            let (name, version): (&str, Option<&str>) = if let Some(idx) = spec.find('@') {
+                (&spec[..idx], Some(&spec[idx + 1..]))
+            } else {
+                (spec, None)
+            };
+
+            let manifest_path = PathBuf::from("naso.toml");
+            if !manifest_path.exists() {
+                eprintln!("No naso.toml found in current directory");
+                std::process::exit(1);
+            }
+
+            let content = fs::read_to_string(&manifest_path).unwrap_or_else(|e| {
+                eprintln!("Failed to read naso.toml: {}", e);
+                std::process::exit(1);
+            });
+
+            let mut manifest = content.parse::<toml::Value>().unwrap_or_else(|e| {
+                eprintln!("Failed to parse naso.toml: {}", e);
+                std::process::exit(1);
+            });
+
+            if !manifest.get("dependencies").is_some() {
+                let table = toml::value::Table::new();
+                manifest["dependencies"] = toml::Value::Table(table);
+            }
+            let deps = manifest
+                .get_mut("dependencies")
+                .and_then(|v| v.as_table_mut())
+                .unwrap();
+
+            let version_str = version.unwrap_or("*").to_string();
+            deps.insert(name.to_string(), toml::Value::String(version_str.clone()));
+
+            fs::write(&manifest_path, manifest.to_string()).unwrap_or_else(|e| {
+                eprintln!("Failed to write naso.toml: {}", e);
+                std::process::exit(1);
+            });
+
+            println!("Added {}@{} to dependencies", name, version_str);
+        }
+        "remove" => {
+            if args.len() < 2 {
+                eprintln!("Usage: naso pkg remove <name>");
+                std::process::exit(1);
+            }
+            let name = &args[1];
+
+            let manifest_path = PathBuf::from("naso.toml");
+            if !manifest_path.exists() {
+                eprintln!("No naso.toml found in current directory");
+                std::process::exit(1);
+            }
+
+            let content = fs::read_to_string(&manifest_path).unwrap_or_else(|e| {
+                eprintln!("Failed to read naso.toml: {}", e);
+                std::process::exit(1);
+            });
+
+            let mut manifest = content.parse::<toml::Value>().unwrap_or_else(|e| {
+                eprintln!("Failed to parse naso.toml: {}", e);
+                std::process::exit(1);
+            });
+
+            if let Some(deps) = manifest
+                .get_mut("dependencies")
+                .and_then(|v| v.as_table_mut())
+            {
+                if deps.remove(name).is_some() {
+                    fs::write(&manifest_path, manifest.to_string()).unwrap_or_else(|e| {
+                        eprintln!("Failed to write naso.toml: {}", e);
                         std::process::exit(1);
-                    }
-                    let spec = &args[1];
-                    let (name, version): (&str, Option<&str>) = if let Some(idx) = spec.find('@') {
-                        (&spec[..idx], Some(&spec[idx+1..]))
-                    } else {
-                        (spec, None)
-                    };
-            
-                    let manifest_path = PathBuf::from("naso.toml");
-                    if !manifest_path.exists() {
-                        eprintln!("No naso.toml found in current directory");
-                        std::process::exit(1);
-                    }
-            
-                    let content = fs::read_to_string(&manifest_path)
-                        .unwrap_or_else(|e| {
-                            eprintln!("Failed to read naso.toml: {}", e);
-                            std::process::exit(1);
-                        });
-            
-                    let mut manifest = content.parse::<toml::Value>()
-                        .unwrap_or_else(|e| {
-                            eprintln!("Failed to parse naso.toml: {}", e);
-                            std::process::exit(1);
-                        });
-            
-                    if !manifest.get("dependencies").is_some() {
-                        let table = toml::value::Table::new();
-                        manifest["dependencies"] = toml::Value::Table(table);
-                    }
-                    let deps = manifest.get_mut("dependencies")
-                        .and_then(|v| v.as_table_mut())
-                        .unwrap();
-            
-                    let version_str = version.unwrap_or("*").to_string();
-                    deps.insert(name.to_string(), toml::Value::String(version_str.clone()));
-            
-                    fs::write(&manifest_path, manifest.to_string())
-                        .unwrap_or_else(|e| {
-                            eprintln!("Failed to write naso.toml: {}", e);
-                            std::process::exit(1);
-                        });
-            
-                    println!("Added {}@{} to dependencies", name, version_str);
-                }
-                "remove" => {
-                    if args.len() < 2 {
-                        eprintln!("Usage: naso pkg remove <name>");
-                        std::process::exit(1);
-                    }
-                    let name = &args[1];
-            
-                    let manifest_path = PathBuf::from("naso.toml");
-                    if !manifest_path.exists() {
-                        eprintln!("No naso.toml found in current directory");
-                        std::process::exit(1);
-                    }
-            
-                    let content = fs::read_to_string(&manifest_path)
-                        .unwrap_or_else(|e| {
-                            eprintln!("Failed to read naso.toml: {}", e);
-                            std::process::exit(1);
-                        });
-            
-                    let mut manifest = content.parse::<toml::Value>()
-                        .unwrap_or_else(|e| {
-                            eprintln!("Failed to parse naso.toml: {}", e);
-                            std::process::exit(1);
-                        });
-            
-                    if let Some(deps) = manifest.get_mut("dependencies").and_then(|v| v.as_table_mut()) {
-                        if deps.remove(name).is_some() {
-                            fs::write(&manifest_path, manifest.to_string())
-                                .unwrap_or_else(|e| {
-                                    eprintln!("Failed to write naso.toml: {}", e);
-                                    std::process::exit(1);
-                                });
-                            println!("Removed {} from dependencies", name);
-                        } else {
-                            eprintln!("Dependency '{}' not found", name);
-                            std::process::exit(1);
-                        }
-                    } else {
-                        eprintln!("No dependencies section found");
-                        std::process::exit(1);
-                    }
-                }
-                "install" => {
-                    println!("📦 Installing dependencies...");
-            
-                    let manifest_path = PathBuf::from("naso.toml");
-                    if !manifest_path.exists() {
-                        eprintln!("No naso.toml found in current directory");
-                        std::process::exit(1);
-                    }
-            
-                    let content = fs::read_to_string(&manifest_path)
-                        .unwrap_or_else(|e| {
-                            eprintln!("Failed to read naso.toml: {}", e);
-                            std::process::exit(1);
-                        });
-            
-                    let manifest = content.parse::<toml::Value>()
-                        .unwrap_or_else(|e| {
-                            eprintln!("Failed to parse naso.toml: {}", e);
-                            std::process::exit(1);
-                        });
-            
-                    let deps = manifest.get("dependencies")
-                        .and_then(|v| v.as_table())
-                        .cloned()
-                        .unwrap_or_default();
-            
-                    let dev_deps = manifest.get("dev-dependencies")
-                        .and_then(|v| v.as_table())
-                        .cloned()
-                        .unwrap_or_default();
-            
-                    // Generate lockfile
-                    let mut lockfile = String::new();
-                    lockfile.push_str("# This file is generated by naso pkg install\n");
-                    lockfile.push_str("# Do not edit manually\n\n");
-            
-                    for (name, version) in &deps {
-                        let version_str = version.as_str().unwrap_or("*");
-                        lockfile.push_str(&format!("[[package]]\n"));
-                        lockfile.push_str(&format!("name = \"{}\"\n", name));
-                        lockfile.push_str(&format!("version = \"{}\"\n", version_str));
-                        lockfile.push_str(&format!("source = \"registry+https://crates.naso-lang.org\"\n"));
-                        lockfile.push_str(&format!("dependencies = []\n\n"));
-                    }
-            
-                    for (name, version) in &dev_deps {
-                        let version_str = version.as_str().unwrap_or("*");
-                        lockfile.push_str(&format!("[[package]]\n"));
-                        lockfile.push_str(&format!("name = \"{}\"\n", name));
-                        lockfile.push_str(&format!("version = \"{}\"\n", version_str));
-                        lockfile.push_str(&format!("source = \"registry+https://crates.naso-lang.org\"\n"));
-                        lockfile.push_str(&format!("dependencies = []\n\n"));
-                    }
-            
-                    fs::write("naso.lock", lockfile)
-                        .unwrap_or_else(|e| {
-                            eprintln!("Failed to write naso.lock: {}", e);
-                            std::process::exit(1);
-                        });
-            
-                    println!("✅ Dependencies installed (lockfile generated)");
-                }
-                "update" => {
-                    println!("🔄 Updating dependencies...");
-            
-                    let manifest_path = PathBuf::from("naso.toml");
-                    if !manifest_path.exists() {
-                        eprintln!("No naso.toml found in current directory");
-                        std::process::exit(1);
-                    }
-            
-                    // For now, just reinstall (in production, would check registry for latest versions)
-                    run_pkg_command(&["install".to_string()]);
-                }
-                "publish" => {
-                    let package_path = if args.len() >= 2 {
-                        &args[1]
-                    } else {
-                        "."
-                    };
-            
-                    println!("📤 Publishing package from {}...", package_path);
-            
-                    let manifest_path = PathBuf::from(package_path).join("naso.toml");
-                    if !manifest_path.exists() {
-                        eprintln!("No naso.toml found in {}", package_path);
-                        std::process::exit(1);
-                    }
-            
-                    // Get registry token from environment
-                    let _token = std::env::var("NASO_REGISTRY_TOKEN")
-                        .unwrap_or_else(|_| {
-                            eprintln!("NASO_REGISTRY_TOKEN environment variable not set");
-                            std::process::exit(1);
-                        });
-            
-                    println!("Package would be published to crates.naso-lang.org");
-                    println!("(Use std::pkg_registry::RegistryClient from Naso code for programmatic access)");
-                }
-                "search" => {
-                    if args.len() < 2 {
-                        eprintln!("Usage: naso pkg search <query>");
-                        std::process::exit(1);
-                    }
-                    let query = &args[1];
-            
-                    println!("🔍 Searching for '{}'...", query);
-                    println!("(Registry search would query crates.naso-lang.org)");
-                }
-                "info" => {
-                    if args.len() < 2 {
-                        eprintln!("Usage: naso pkg info <name>");
-                        std::process::exit(1);
-                    }
-                    let name = &args[1];
-            
-                    println!("📋 Package info for '{}':", name);
-                    println!("(Registry info would query crates.naso-lang.org)");
-                }
-                "yank" => {
-                    if args.len() < 3 {
-                        eprintln!("Usage: naso pkg yank <name> <version>");
-                        std::process::exit(1);
-                    }
-                    let name = &args[1];
-                    let version = &args[2];
-            
-                    println!("📦 Yanking {}@{}...", name, version);
-                    println!("(Registry yank would require authentication)");
-                }
-                "unyank" => {
-                    if args.len() < 3 {
-                        eprintln!("Usage: naso pkg unyank <name> <version>");
-                        std::process::exit(1);
-                    }
-                    let name = &args[1];
-                    let version = &args[2];
-            
-                    println!("📦 Unyanking {}@{}...", name, version);
-                    println!("(Registry unyank would require authentication)");
-                }
-                "owners" => {
-                    if args.len() < 2 {
-                        eprintln!("Usage: naso pkg owners <name>");
-                        std::process::exit(1);
-                    }
-                    let name = &args[1];
-            
-                    println!("👥 Owners of '{}':", name);
-                    println!("(Registry owners would query crates.naso-lang.org)");
-                }
-                "owner-add" => {
-                    if args.len() < 3 {
-                        eprintln!("Usage: naso pkg owner-add <name> <user>");
-                        std::process::exit(1);
-                    }
-                    let name = &args[1];
-                    let user = &args[2];
-            
-                    println!("➕ Adding owner '{}' to '{}'...", user, name);
-                    println!("(Registry owner-add would require authentication)");
-                }
-                "owner-remove" => {
-                    if args.len() < 3 {
-                        eprintln!("Usage: naso pkg owner-remove <name> <user>");
-                        std::process::exit(1);
-                    }
-                    let name = &args[1];
-                    let user = &args[2];
-            
-                    println!("➖ Removing owner '{}' from '{}'...", user, name);
-                    println!("(Registry owner-remove would require authentication)");
-                }
-                _ => {
-                    eprintln!("Unknown pkg subcommand: {}", subcommand);
+                    });
+                    println!("Removed {} from dependencies", name);
+                } else {
+                    eprintln!("Dependency '{}' not found", name);
                     std::process::exit(1);
                 }
+            } else {
+                eprintln!("No dependencies section found");
+                std::process::exit(1);
             }
+        }
+        "install" => {
+            println!("📦 Installing dependencies...");
+
+            let manifest_path = PathBuf::from("naso.toml");
+            if !manifest_path.exists() {
+                eprintln!("No naso.toml found in current directory");
+                std::process::exit(1);
+            }
+
+            let content = fs::read_to_string(&manifest_path).unwrap_or_else(|e| {
+                eprintln!("Failed to read naso.toml: {}", e);
+                std::process::exit(1);
+            });
+
+            let manifest = content.parse::<toml::Value>().unwrap_or_else(|e| {
+                eprintln!("Failed to parse naso.toml: {}", e);
+                std::process::exit(1);
+            });
+
+            let deps = manifest
+                .get("dependencies")
+                .and_then(|v| v.as_table())
+                .cloned()
+                .unwrap_or_default();
+
+            let dev_deps = manifest
+                .get("dev-dependencies")
+                .and_then(|v| v.as_table())
+                .cloned()
+                .unwrap_or_default();
+
+            // Generate lockfile
+            let mut lockfile = String::new();
+            lockfile.push_str("# This file is generated by naso pkg install\n");
+            lockfile.push_str("# Do not edit manually\n\n");
+
+            for (name, version) in &deps {
+                let version_str = version.as_str().unwrap_or("*");
+                lockfile.push_str(&format!("[[package]]\n"));
+                lockfile.push_str(&format!("name = \"{}\"\n", name));
+                lockfile.push_str(&format!("version = \"{}\"\n", version_str));
+                lockfile.push_str(&format!(
+                    "source = \"registry+https://crates.naso-lang.org\"\n"
+                ));
+                lockfile.push_str(&format!("dependencies = []\n\n"));
+            }
+
+            for (name, version) in &dev_deps {
+                let version_str = version.as_str().unwrap_or("*");
+                lockfile.push_str(&format!("[[package]]\n"));
+                lockfile.push_str(&format!("name = \"{}\"\n", name));
+                lockfile.push_str(&format!("version = \"{}\"\n", version_str));
+                lockfile.push_str(&format!(
+                    "source = \"registry+https://crates.naso-lang.org\"\n"
+                ));
+                lockfile.push_str(&format!("dependencies = []\n\n"));
+            }
+
+            fs::write("naso.lock", lockfile).unwrap_or_else(|e| {
+                eprintln!("Failed to write naso.lock: {}", e);
+                std::process::exit(1);
+            });
+
+            println!("✅ Dependencies installed (lockfile generated)");
+        }
+        "update" => {
+            println!("🔄 Updating dependencies...");
+
+            let manifest_path = PathBuf::from("naso.toml");
+            if !manifest_path.exists() {
+                eprintln!("No naso.toml found in current directory");
+                std::process::exit(1);
+            }
+
+            // For now, just reinstall (in production, would check registry for latest versions)
+            run_pkg_command(&["install".to_string()]);
+        }
+        "publish" => {
+            let package_path = if args.len() >= 2 { &args[1] } else { "." };
+
+            println!("📤 Publishing package from {}...", package_path);
+
+            let manifest_path = PathBuf::from(package_path).join("naso.toml");
+            if !manifest_path.exists() {
+                eprintln!("No naso.toml found in {}", package_path);
+                std::process::exit(1);
+            }
+
+            // Get registry token from environment
+            let _token = std::env::var("NASO_REGISTRY_TOKEN").unwrap_or_else(|_| {
+                eprintln!("NASO_REGISTRY_TOKEN environment variable not set");
+                std::process::exit(1);
+            });
+
+            println!("Package would be published to crates.naso-lang.org");
+            println!(
+                "(Use std::pkg_registry::RegistryClient from Naso code for programmatic access)"
+            );
+        }
+        "search" => {
+            if args.len() < 2 {
+                eprintln!("Usage: naso pkg search <query>");
+                std::process::exit(1);
+            }
+            let query = &args[1];
+
+            println!("🔍 Searching for '{}'...", query);
+            println!("(Registry search would query crates.naso-lang.org)");
+        }
+        "info" => {
+            if args.len() < 2 {
+                eprintln!("Usage: naso pkg info <name>");
+                std::process::exit(1);
+            }
+            let name = &args[1];
+
+            println!("📋 Package info for '{}':", name);
+            println!("(Registry info would query crates.naso-lang.org)");
+        }
+        "yank" => {
+            if args.len() < 3 {
+                eprintln!("Usage: naso pkg yank <name> <version>");
+                std::process::exit(1);
+            }
+            let name = &args[1];
+            let version = &args[2];
+
+            println!("📦 Yanking {}@{}...", name, version);
+            println!("(Registry yank would require authentication)");
+        }
+        "unyank" => {
+            if args.len() < 3 {
+                eprintln!("Usage: naso pkg unyank <name> <version>");
+                std::process::exit(1);
+            }
+            let name = &args[1];
+            let version = &args[2];
+
+            println!("📦 Unyanking {}@{}...", name, version);
+            println!("(Registry unyank would require authentication)");
+        }
+        "owners" => {
+            if args.len() < 2 {
+                eprintln!("Usage: naso pkg owners <name>");
+                std::process::exit(1);
+            }
+            let name = &args[1];
+
+            println!("👥 Owners of '{}':", name);
+            println!("(Registry owners would query crates.naso-lang.org)");
+        }
+        "owner-add" => {
+            if args.len() < 3 {
+                eprintln!("Usage: naso pkg owner-add <name> <user>");
+                std::process::exit(1);
+            }
+            let name = &args[1];
+            let user = &args[2];
+
+            println!("➕ Adding owner '{}' to '{}'...", user, name);
+            println!("(Registry owner-add would require authentication)");
+        }
+        "owner-remove" => {
+            if args.len() < 3 {
+                eprintln!("Usage: naso pkg owner-remove <name> <user>");
+                std::process::exit(1);
+            }
+            let name = &args[1];
+            let user = &args[2];
+
+            println!("➖ Removing owner '{}' from '{}'...", user, name);
+            println!("(Registry owner-remove would require authentication)");
+        }
+        _ => {
+            eprintln!("Unknown pkg subcommand: {}", subcommand);
+            std::process::exit(1);
+        }
+    }
 }
 
 /// `naso ci` — CI/CD template commands

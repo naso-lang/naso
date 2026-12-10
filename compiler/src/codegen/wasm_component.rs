@@ -13,12 +13,15 @@ use crate::codegen::context::CodegenContext;
 use crate::codegen::error::{CodegenError, CodegenResult};
 use crate::codegen::llvm::type_lowering::LlvmTypeLowering;
 use crate::ir::pir_types::{ElemType, FnReturn, ParamKind, PirFunction, PirModule};
+use inkwell::AddressSpace;
 use inkwell::builder::Builder as LlvmBuilder;
 use inkwell::context::Context as LlvmContext;
 use inkwell::module::Module as LlvmModule;
-use inkwell::types::{StructType as LlvmStructType, BasicTypeEnum as LlvmBasicTypeEnum};
-use inkwell::values::{BasicValueEnum as LlvmBasicValueEnum, FunctionValue as LlvmFunctionValue, BasicMetadataValueEnum, IntValue};
-use inkwell::AddressSpace;
+use inkwell::types::{BasicTypeEnum as LlvmBasicTypeEnum, StructType as LlvmStructType};
+use inkwell::values::{
+    BasicMetadataValueEnum, BasicValueEnum as LlvmBasicValueEnum,
+    FunctionValue as LlvmFunctionValue, IntValue,
+};
 use std::collections::HashMap;
 
 /// WASM Component Model codegen context
@@ -37,21 +40,39 @@ pub struct WasmComponentCodegenContext<'ctx> {
 pub enum ComponentType {
     /// Primitive types
     Bool,
-    S8, S16, S32, S64,
-    U8, U16, U32, U64,
-    F32, F64,
+    S8,
+    S16,
+    S32,
+    S64,
+    U8,
+    U16,
+    U32,
+    U64,
+    F32,
+    F64,
     /// String types
     String,
     /// List types
     List(Box<ComponentType>),
     /// Record types (structs)
-    Record { name: String, fields: Vec<(String, ComponentType)> },
+    Record {
+        name: String,
+        fields: Vec<(String, ComponentType)>,
+    },
     /// Variant types (enums)
-    Variant { name: String, cases: Vec<(String, Option<ComponentType>)> },
+    Variant {
+        name: String,
+        cases: Vec<(String, Option<ComponentType>)>,
+    },
     /// Function types
-    Function { params: Vec<ComponentType>, results: Vec<ComponentType> },
+    Function {
+        params: Vec<ComponentType>,
+        results: Vec<ComponentType>,
+    },
     /// Resource types (opaque handles)
-    Resource { name: String },
+    Resource {
+        name: String,
+    },
 }
 
 /// Component export definition
@@ -112,7 +133,7 @@ impl<'ctx> WasmComponentCodegenContext<'ctx> {
     pub fn lower_elem_type(&self, elem: &ElemType) -> ComponentType {
         match elem {
             ElemType::F64 => ComponentType::F64,
-            ElemType::I4 => ComponentType::S8,  // packed, handled at access
+            ElemType::I4 => ComponentType::S8, // packed, handled at access
             ElemType::I8 => ComponentType::S8,
             ElemType::I16 => ComponentType::S16,
             ElemType::I32 => ComponentType::S32,
@@ -129,20 +150,23 @@ impl<'ctx> WasmComponentCodegenContext<'ctx> {
                 let elem_ty = self.lower_elem_type(elem);
                 Ok(vec![ComponentType::List(Box::new(elem_ty))])
             }
-            ParamKind::Scalar(elem) => {
-                Ok(vec![self.lower_elem_type(elem)])
-            }
+            ParamKind::Scalar(elem) => Ok(vec![self.lower_elem_type(elem)]),
             ParamKind::QRegister => {
                 // Quantum register: opaque resource
-                Ok(vec![ComponentType::Resource { name: "qregister".to_string() }])
+                Ok(vec![ComponentType::Resource {
+                    name: "qregister".to_string(),
+                }])
             }
             ParamKind::Struct => {
                 // Struct: represented as a record
-                Ok(vec![ComponentType::Record { name: "struct".to_string(), fields: vec![] }])
+                Ok(vec![ComponentType::Record {
+                    name: "struct".to_string(),
+                    fields: vec![],
+                }])
             }
-            ParamKind::Unsupported(_) => {
-                Err(CodegenError::TypeLoweringError("Unsupported parameter kind".to_string()))
-            }
+            ParamKind::Unsupported(_) => Err(CodegenError::TypeLoweringError(
+                "Unsupported parameter kind".to_string(),
+            )),
         }
     }
 
@@ -155,14 +179,17 @@ impl<'ctx> WasmComponentCodegenContext<'ctx> {
                 let elem_ty = self.lower_elem_type(elem);
                 Ok(vec![ComponentType::List(Box::new(elem_ty))])
             }
-            FnReturn::Struct => {
-                Ok(vec![ComponentType::Record { name: "struct".to_string(), fields: vec![] }])
-            }
+            FnReturn::Struct => Ok(vec![ComponentType::Record {
+                name: "struct".to_string(),
+                fields: vec![],
+            }]),
             FnReturn::Array { elem, size: _ } => {
                 let elem_ty = self.lower_elem_type(elem);
                 Ok(vec![ComponentType::List(Box::new(elem_ty))])
             }
-            FnReturn::Unsupported(_) => Err(CodegenError::TypeLoweringError("Unsupported return type".to_string())),
+            FnReturn::Unsupported(_) => Err(CodegenError::TypeLoweringError(
+                "Unsupported return type".to_string(),
+            )),
         }
     }
 
@@ -179,32 +206,32 @@ impl<'ctx> WasmComponentCodegenContext<'ctx> {
     /// Generate WIT (WASM Interface Types) definition for the component
     pub fn generate_wit(&self) -> String {
         let mut wit = String::new();
-        
+
         // Package metadata
         wit.push_str("package naso:component\n\n");
-        
+
         // World interface
         wit.push_str("world component {\n");
-        
+
         // Import WASI interfaces
         wit.push_str("  import wasi:cli/run@0.2.0\n");
         wit.push_str("  import wasi:io/streams@0.2.0\n");
         wit.push_str("  import wasi:filesystem/types@0.2.0\n\n");
-        
+
         // Export our functions
         for export in &self.exports {
             wit.push_str(&self.export_to_wit(export));
             wit.push_str("\n");
         }
-        
+
         wit.push_str("}\n");
-        
+
         // Type definitions
         for (name, ty) in &self.component_types {
             wit.push_str(&self.type_to_wit(name, ty));
             wit.push_str("\n");
         }
-        
+
         wit
     }
 
@@ -212,27 +239,33 @@ impl<'ctx> WasmComponentCodegenContext<'ctx> {
     fn export_to_wit(&self, export: &ComponentExport) -> String {
         let params_wit = export.ty.to_wit_params();
         let results_wit = match &export.ty {
-            ComponentType::Function { results, .. } => results.iter()
+            ComponentType::Function { results, .. } => results
+                .iter()
                 .map(|r| r.to_wit_type())
                 .collect::<Vec<_>>()
                 .join(", "),
             _ => "".to_string(),
         };
-        
-        format!("  export {}: func({}) -> ({})", export.name, params_wit, results_wit)
+
+        format!(
+            "  export {}: func({}) -> ({})",
+            export.name, params_wit, results_wit
+        )
     }
 
     /// Convert a type to WIT format
     fn type_to_wit(&self, name: &str, ty: &ComponentType) -> String {
         match ty {
             ComponentType::Record { fields, .. } => {
-                let fields_wit: Vec<String> = fields.iter()
+                let fields_wit: Vec<String> = fields
+                    .iter()
                     .map(|(fname, fty)| format!("{}: {}", fname, fty.to_wit_type()))
                     .collect();
                 format!("record {} {{\n  {}\n}}", name, fields_wit.join(",\n  "))
             }
             ComponentType::Variant { cases, .. } => {
-                let cases_wit: Vec<String> = cases.iter()
+                let cases_wit: Vec<String> = cases
+                    .iter()
                     .map(|(cname, cty)| {
                         if let Some(ty) = cty {
                             format!("{}({})", cname, ty.to_wit_type())
@@ -309,10 +342,16 @@ impl<'ctx> WasmComponentCodegenContext<'ctx> {
         let fn_val = self.module.add_function(&func.name, fn_ty, None);
 
         // Add component model attributes
-        fn_val.add_attribute(inkwell::attributes::AttributeLoc::Function,
-            self.llvm_context.create_string_attribute("wasm-component", "true"));
-        fn_val.add_attribute(inkwell::attributes::AttributeLoc::Function,
-            self.llvm_context.create_string_attribute("wasm-export-name", &func.name));
+        fn_val.add_attribute(
+            inkwell::attributes::AttributeLoc::Function,
+            self.llvm_context
+                .create_string_attribute("wasm-component", "true"),
+        );
+        fn_val.add_attribute(
+            inkwell::attributes::AttributeLoc::Function,
+            self.llvm_context
+                .create_string_attribute("wasm-export-name", &func.name),
+        );
 
         let entry = self.llvm_context.append_basic_block(fn_val, "entry");
         self.builder.position_at_end(entry);
@@ -329,7 +368,10 @@ impl<'ctx> WasmComponentCodegenContext<'ctx> {
     }
 
     /// Lower ParamKind to LLVM types
-    fn lower_param_kind_llvm(&self, kind: &ParamKind) -> CodegenResult<Vec<LlvmBasicTypeEnum<'ctx>>> {
+    fn lower_param_kind_llvm(
+        &self,
+        kind: &ParamKind,
+    ) -> CodegenResult<Vec<LlvmBasicTypeEnum<'ctx>>> {
         match kind {
             ParamKind::Tensor { elem: _, shape } => {
                 let ptr_ty = self.llvm_context.ptr_type(AddressSpace::default());
@@ -339,18 +381,16 @@ impl<'ctx> WasmComponentCodegenContext<'ctx> {
                     Ok(vec![ptr_ty.into()])
                 }
             }
-            ParamKind::Scalar(elem) => {
-                Ok(vec![self.lower_elem_type_llvm(elem)])
-            }
-            ParamKind::QRegister => {
-                Ok(vec![self.llvm_context.ptr_type(AddressSpace::default()).into()])
-            }
-            ParamKind::Struct => {
-                Ok(vec![self.llvm_context.ptr_type(AddressSpace::default()).into()])
-            }
-            ParamKind::Unsupported(_) => {
-                Err(CodegenError::TypeLoweringError("Unsupported parameter kind".to_string()))
-            }
+            ParamKind::Scalar(elem) => Ok(vec![self.lower_elem_type_llvm(elem)]),
+            ParamKind::QRegister => Ok(vec![
+                self.llvm_context.ptr_type(AddressSpace::default()).into(),
+            ]),
+            ParamKind::Struct => Ok(vec![
+                self.llvm_context.ptr_type(AddressSpace::default()).into(),
+            ]),
+            ParamKind::Unsupported(_) => Err(CodegenError::TypeLoweringError(
+                "Unsupported parameter kind".to_string(),
+            )),
         }
     }
 
@@ -368,7 +408,10 @@ impl<'ctx> WasmComponentCodegenContext<'ctx> {
     }
 
     /// Lower FnReturn to LLVM return type option
-    fn lower_fn_return_llvm(&self, ret: &FnReturn) -> CodegenResult<Option<LlvmBasicTypeEnum<'ctx>>> {
+    fn lower_fn_return_llvm(
+        &self,
+        ret: &FnReturn,
+    ) -> CodegenResult<Option<LlvmBasicTypeEnum<'ctx>>> {
         match ret {
             FnReturn::Void => Ok(None),
             FnReturn::Scalar(elem) => Ok(Some(self.lower_elem_type_llvm(elem))),
@@ -384,7 +427,9 @@ impl<'ctx> WasmComponentCodegenContext<'ctx> {
                 let ptr_ty = self.llvm_context.ptr_type(AddressSpace::default());
                 Ok(Some(ptr_ty.into()))
             }
-            FnReturn::Unsupported(_) => Err(CodegenError::TypeLoweringError("Unsupported return type".to_string())),
+            FnReturn::Unsupported(_) => Err(CodegenError::TypeLoweringError(
+                "Unsupported return type".to_string(),
+            )),
         }
     }
 
@@ -414,7 +459,8 @@ impl ComponentType {
     /// Convert to WIT parameter format
     fn to_wit_params(&self) -> String {
         match self {
-            ComponentType::Function { params, .. } => params.iter()
+            ComponentType::Function { params, .. } => params
+                .iter()
                 .map(|p| p.to_wit_type())
                 .collect::<Vec<_>>()
                 .join(", "),

@@ -9,19 +9,21 @@
 
 #![allow(clippy::too_many_arguments)]
 
-pub mod ring_buffer;
-pub mod epoll_thread;
 pub mod buffer_registry;
-pub mod runtime;
-pub mod ffi;
 pub mod completion_queue;
+pub mod epoll_thread;
+pub mod ffi;
+pub mod ring_buffer;
+pub mod runtime;
 
 // Callback for accept operations (set by naso-ffi)
 static mut ACCEPT_CALLBACK: Option<extern "C" fn(u64) -> u64> = None;
 
 /// Set the accept callback (called by naso-ffi)
 pub fn set_accept_callback(callback: extern "C" fn(u64) -> u64) {
-    unsafe { ACCEPT_CALLBACK = Some(callback); }
+    unsafe {
+        ACCEPT_CALLBACK = Some(callback);
+    }
 }
 
 /// Get the accept callback
@@ -30,9 +32,9 @@ pub fn get_accept_callback() -> Option<extern "C" fn(u64) -> u64> {
 }
 
 // Re-export FFI functions for external crates
-pub use crate::ffi::*;
 pub use crate::completion_queue::CompletionQueue;
 pub use crate::epoll_thread::Completion;
+pub use crate::ffi::*;
 
 #[cfg(test)]
 mod tests {

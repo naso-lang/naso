@@ -3,7 +3,7 @@
 use super::{CloudError, Result};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::signal::unix::{signal, SignalKind};
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::Notify;
 
 /// Shutdown signal types
@@ -76,14 +76,19 @@ impl ShutdownManager {
 
     /// Check if shutdown has been initiated
     pub fn is_initiated(&self) -> bool {
-        self.shutdown_initiated.load(std::sync::atomic::Ordering::SeqCst)
+        self.shutdown_initiated
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Get remaining time until deadline
     pub fn time_remaining(&self) -> Option<Duration> {
         self.deadline.map(|d| {
             let now = std::time::Instant::now();
-            if d > now { d - now } else { Duration::from_secs(0) }
+            if d > now {
+                d - now
+            } else {
+                Duration::from_secs(0)
+            }
         })
     }
 

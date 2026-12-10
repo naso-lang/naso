@@ -4,9 +4,12 @@
 
 use std::sync::{Arc, OnceLock};
 
-use crate::runtime::{init_async_runtime, get_worker_completions, push_worker_completion, register_worker, associate_fd_with_worker, get_global};
+use crate::buffer_registry::{get_buffer_mut, register_buffer};
 use crate::epoll_thread::Completion;
-use crate::buffer_registry::{register_buffer, get_buffer_mut};
+use crate::runtime::{
+    associate_fd_with_worker, get_global, get_worker_completions, init_async_runtime,
+    push_worker_completion, register_worker,
+};
 
 /// Global runtime handle for FFI
 static FFI_RUNTIME: OnceLock<Arc<crate::runtime::AsyncRuntime>> = OnceLock::new();
@@ -36,13 +39,11 @@ pub extern "C" fn naso_async_runtime_init_v2() -> u64 {
 ///
 /// Returns 1 if submitted (pending), 0 on failure.
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_read_async_v2(
-    fd: u64,
-    buf_ptr: *mut u8,
-    len: usize,
-    user_data: u64,
-) -> u64 {
-    eprintln!("[FFI] naso_read_async_v2 fd={} len={} user_data={}", fd, len, user_data);
+pub extern "C" fn naso_read_async_v2(fd: u64, buf_ptr: *mut u8, len: usize, user_data: u64) -> u64 {
+    eprintln!(
+        "[FFI] naso_read_async_v2 fd={} len={} user_data={}",
+        fd, len, user_data
+    );
     // Initialize runtime if not already done
     let _ = naso_async_runtime_init_v2();
 
@@ -83,7 +84,10 @@ pub extern "C" fn naso_write_async_v2(
     len: usize,
     user_data: u64,
 ) -> u64 {
-    eprintln!("[FFI] naso_write_async_v2 fd={} len={} user_data={}", fd, len, user_data);
+    eprintln!(
+        "[FFI] naso_write_async_v2 fd={} len={} user_data={}",
+        fd, len, user_data
+    );
     // Initialize runtime if not already done
     let _ = naso_async_runtime_init_v2();
 
@@ -118,10 +122,7 @@ pub extern "C" fn naso_write_async_v2(
 ///
 /// Returns 1 if submitted (pending), 0 on failure.
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_accept_async_v2(
-    listener_fd: u64,
-    user_data: u64,
-) -> u64 {
+pub extern "C" fn naso_accept_async_v2(listener_fd: u64, user_data: u64) -> u64 {
     // Initialize runtime if not already done
     let _ = naso_async_runtime_init_v2();
 
@@ -140,10 +141,7 @@ pub extern "C" fn naso_accept_async_v2(
 ///
 /// Returns 1 if submitted (pending), 0 on failure.
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_close_async_v2(
-    fd: u64,
-    user_data: u64,
-) -> u64 {
+pub extern "C" fn naso_close_async_v2(fd: u64, user_data: u64) -> u64 {
     // Initialize runtime if not already done
     let _ = naso_async_runtime_init_v2();
 
@@ -180,7 +178,10 @@ pub extern "C" fn naso_yield_v2() -> u64 {
         push_worker_completion(comp);
     });
 
-    eprintln!("[FFI] naso_yield_v2 processed {} completions", completions.len());
+    eprintln!(
+        "[FFI] naso_yield_v2 processed {} completions",
+        completions.len()
+    );
     completions.len() as u64
 }
 
@@ -196,9 +197,14 @@ pub extern "C" fn naso_get_completion_result_v2(fd: u64) -> i64 {
     eprintln!("[FFI] naso_get_completion_result_v2 fd={}", fd);
     let mut completions = get_worker_completions();
     for i in (0..completions.len()).rev() {
-        if completions[i].user_data == fd || (completions[i].flags == 1 && completions[i].user_data == fd) {
+        if completions[i].user_data == fd
+            || (completions[i].flags == 1 && completions[i].user_data == fd)
+        {
             let result = completions[i].result as i64;
-            eprintln!("[FFI] naso_get_completion_result_v2 found result={}, removing completion", result);
+            eprintln!(
+                "[FFI] naso_get_completion_result_v2 found result={}, removing completion",
+                result
+            );
             completions.remove(i);
             return result;
         }
@@ -214,9 +220,15 @@ pub extern "C" fn naso_get_accept_fd_v2(listener_fd: u64) -> u64 {
     eprintln!("[FFI] naso_get_accept_fd_v2 listener_fd={}", listener_fd);
     let mut completions = get_worker_completions();
     for i in (0..completions.len()).rev() {
-        if completions[i].flags == 1 && completions[i].user_data == listener_fd && completions[i].result > 0 {
+        if completions[i].flags == 1
+            && completions[i].user_data == listener_fd
+            && completions[i].result > 0
+        {
             let result = completions[i].result as u64;
-            eprintln!("[FFI] naso_get_accept_fd_v2 found fd={}, removing completion", result);
+            eprintln!(
+                "[FFI] naso_get_accept_fd_v2 found fd={}, removing completion",
+                result
+            );
             completions.remove(i);
             return result;
         }
@@ -234,12 +246,15 @@ pub extern "C" fn naso_check_read_completion_v2(fd: u64) -> i64 {
     for i in (0..completions.len()).rev() {
         if completions[i].user_data == fd && completions[i].flags == 0 {
             let result = completions[i].result as i64;
-            eprintln!("[FFI] naso_check_read_completion_v2 found result={}, removing completion", result);
+            eprintln!(
+                "[FFI] naso_check_read_completion_v2 found result={}, removing completion",
+                result
+            );
             completions.remove(i);
             return result;
         }
     }
-    0  // No completion available yet
+    0 // No completion available yet
 }
 
 /// Check if a write completion is available for fd
@@ -252,12 +267,15 @@ pub extern "C" fn naso_check_write_completion_v2(fd: u64) -> i64 {
     for i in (0..completions.len()).rev() {
         if completions[i].user_data == fd && completions[i].flags == 0 {
             let result = completions[i].result as i64;
-            eprintln!("[FFI] naso_check_write_completion_v2 found result={}, removing completion", result);
+            eprintln!(
+                "[FFI] naso_check_write_completion_v2 found result={}, removing completion",
+                result
+            );
             completions.remove(i);
             return result;
         }
     }
-    0  // No completion available yet
+    0 // No completion available yet
 }
 
 /// Check if an accept completion is available for listener fd
@@ -283,7 +301,9 @@ pub extern "C" fn naso_register_buffer_v2(buf_ptr: *mut u8, len: usize) -> u32 {
 pub extern "C" fn naso_get_buffer_mut_v2(buf_idx: u32, out_len: *mut usize) -> *mut u8 {
     if let Some(slice) = get_buffer_mut(buf_idx) {
         if !out_len.is_null() {
-            unsafe { *out_len = slice.len(); }
+            unsafe {
+                *out_len = slice.len();
+            }
         }
         slice.as_mut_ptr()
     } else {
@@ -299,7 +319,10 @@ pub extern "C" fn naso_get_buffer_mut_v2(buf_idx: u32, out_len: *mut usize) -> *
 pub extern "C" fn naso_start_accept_thread(listener_fd: u64) -> u64 {
     // Initialize runtime if not already done
     let _ = naso_async_runtime_init_v2();
-    eprintln!("[FFI] naso_start_accept_thread CALLED for fd={}, calling submit_accept", listener_fd);
+    eprintln!(
+        "[FFI] naso_start_accept_thread CALLED for fd={}, calling submit_accept",
+        listener_fd
+    );
 
     let rt = match FFI_RUNTIME.get() {
         Some(rt) => rt.clone(),
@@ -316,7 +339,10 @@ pub extern "C" fn naso_start_accept_thread(listener_fd: u64) -> u64 {
             1
         }
         Err(e) => {
-            eprintln!("[FFI] naso_start_accept_thread: submit_accept failed: {:?}", e);
+            eprintln!(
+                "[FFI] naso_start_accept_thread: submit_accept failed: {:?}",
+                e
+            );
             0
         }
     }

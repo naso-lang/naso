@@ -44,7 +44,10 @@ impl CodegenTarget {
     /// Get the target features string for WASM targets
     pub fn wasm_features(&self) -> &'static str {
         match self {
-            CodegenTarget::Wasm32Gc | CodegenTarget::Wasm32WasiP1 | CodegenTarget::Wasm32WasiP2 | CodegenTarget::Wasm32WasiP3 => {
+            CodegenTarget::Wasm32Gc
+            | CodegenTarget::Wasm32WasiP1
+            | CodegenTarget::Wasm32WasiP2
+            | CodegenTarget::Wasm32WasiP3 => {
                 // Enable threads and simd128 for WASM GC targets
                 "+atomics,+bulk-memory,+mutable-globals,+sign-ext,+simd128"
             }

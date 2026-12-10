@@ -218,7 +218,11 @@ fn pir_expr_to_string(expr: &PirExpr, _indent: usize) -> String {
             format!("[{}]", inner.join(", "))
         }
         PirExpr::ArrayRepeat { value, count } => {
-            format!("[{}; {}]", pir_expr_to_string(value, 0), pir_expr_to_string(count, 0))
+            format!(
+                "[{}; {}]",
+                pir_expr_to_string(value, 0),
+                pir_expr_to_string(count, 0)
+            )
         }
         PirExpr::Struct { fields } => {
             let inner: Vec<String> = fields.iter().map(|f| pir_expr_to_string(f, 0)).collect();

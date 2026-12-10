@@ -243,7 +243,7 @@ impl QuantumTracker {
     }
 
     /// Fold a qubit's operation list into a single symbolic state term.
-    /// 
+    ///
     /// State encoding: `0` = |0>, `1` = |1>, `2` = superposition OR "not
     /// provably |0>". The third value is deliberately an over-approximation:
     /// anything this prover cannot demonstrate to be |0> becomes `2`, so an

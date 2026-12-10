@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::sync::atomic::{AtomicUsize, AtomicU64, Ordering};
 use std::time::Duration;
 
 use libc; // For MSG_PEEK recv
@@ -40,7 +40,7 @@ pub fn ensure_uring_background_thread() {
                 let mut poller_guard = poller.lock().unwrap();
                 let _ = poller_guard.poll_completions();
                 drop(poller_guard);
-                
+
                 // Small sleep to prevent 100% CPU when idle
                 std::thread::sleep(std::time::Duration::from_micros(100));
             }
@@ -115,7 +115,7 @@ fn io_uring_syscalls_exist() -> bool {
         // io_uring_setup(entries, params) returns a file descriptor on success
         // or -1 with errno=EINVAL if not supported
         use std::os::fd::AsRawFd;
-        
+
         // We can't easily call the syscall directly from safe Rust,
         // but io-uring crate's IoUring::new() will fail if not supported
         // Let's use a simpler approach: check if the io_uring module can be imported
@@ -163,25 +163,30 @@ impl MemoryTracker {
             deallocations: AtomicUsize::new(0),
         }
     }
-    
+
     fn record_alloc(&self, size: usize) {
         let current = self.current.fetch_add(size, Ordering::Relaxed) + size;
         self.allocations.fetch_add(1, Ordering::Relaxed);
         // Update peak
         let mut peak = self.peak.load(Ordering::Relaxed);
         while current > peak {
-            match self.peak.compare_exchange_weak(peak, current, Ordering::Relaxed, Ordering::Relaxed) {
+            match self.peak.compare_exchange_weak(
+                peak,
+                current,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
                 Ok(_) => break,
                 Err(p) => peak = p,
             }
         }
     }
-    
+
     fn record_dealloc(&self, size: usize) {
         self.current.fetch_sub(size, Ordering::Relaxed);
         self.deallocations.fetch_add(1, Ordering::Relaxed);
     }
-    
+
     fn get_stats(&self) -> MemoryStats {
         MemoryStats {
             current_bytes: self.current.load(Ordering::Relaxed),
@@ -227,7 +232,11 @@ impl FdTable {
     }
 
     fn get_stream(&mut self, fd: u64) -> Option<Arc<Mutex<std::net::TcpStream>>> {
-        eprintln!(">>> FdTable::get_stream CALLED for fd={}, table has streams: {:?}", fd, self.streams.keys().collect::<Vec<_>>());
+        eprintln!(
+            ">>> FdTable::get_stream CALLED for fd={}, table has streams: {:?}",
+            fd,
+            self.streams.keys().collect::<Vec<_>>()
+        );
         if fd == 2 {
             eprintln!(">>> FdTable::get_stream: fd==2, about to return stream");
         }
@@ -259,11 +268,11 @@ pub extern "C" fn naso_tcp_bind(addr_ptr: *const u8, addr_len: usize) -> u64 {
             return 0;
         }
     };
-    
+
     // Use socket2 for explicit socket creation and listen (like naso_tcp_bind_reuseport)
-    use std::os::unix::io::{AsRawFd, FromRawFd};
     use std::net::TcpListener;
-    
+    use std::os::unix::io::{AsRawFd, FromRawFd};
+
     let socket = match socket2::Socket::new(
         socket2::Domain::IPV4,
         socket2::Type::STREAM,
@@ -275,12 +284,12 @@ pub extern "C" fn naso_tcp_bind(addr_ptr: *const u8, addr_len: usize) -> u64 {
             return 0;
         }
     };
-    
+
     // Set reuse address
     if let Err(e) = socket.set_reuse_address(true) {
         eprintln!("naso_tcp_bind: set_reuse_address error: {:?}", e);
     }
-    
+
     // Parse address
     let addr: std::net::SocketAddr = match addr_str.parse() {
         Ok(a) => a,
@@ -289,25 +298,25 @@ pub extern "C" fn naso_tcp_bind(addr_ptr: *const u8, addr_len: usize) -> u64 {
             return 0;
         }
     };
-    
+
     // Bind
     let sock_addr: socket2::SockAddr = addr.into();
     if let Err(e) = socket.bind(&sock_addr) {
         eprintln!("naso_tcp_bind: bind error: {:?}", e);
         return 0;
     }
-    
+
     // Listen with large backlog
     if let Err(e) = socket.listen(1024) {
         eprintln!("naso_tcp_bind: listen error: {:?}", e);
         return 0;
     }
-    
+
     // Convert to TcpListener
     let listener: TcpListener = unsafe { TcpListener::from_raw_fd(socket.as_raw_fd()) };
     // Don't close the socket when listener is dropped
     std::mem::forget(socket);
-    
+
     // Keep listener blocking for accept (works better on gVisor)
     let _ = listener.set_nonblocking(false);
     eprintln!("naso_tcp_bind: listener is blocking (no mio registration for listeners)");
@@ -347,11 +356,11 @@ pub extern "C" fn naso_tcp_bind_reuseport(addr_ptr: *const u8, addr_len: usize) 
             return 0;
         }
     };
-    
+
     // Create socket with SO_REUSEPORT
-    use std::os::unix::io::{AsRawFd, FromRawFd};
     use std::net::TcpListener;
-    
+    use std::os::unix::io::{AsRawFd, FromRawFd};
+
     let socket = match socket2::Socket::new(
         socket2::Domain::IPV4,
         socket2::Type::STREAM,
@@ -363,12 +372,12 @@ pub extern "C" fn naso_tcp_bind_reuseport(addr_ptr: *const u8, addr_len: usize) 
             return 0;
         }
     };
-    
+
     if let Err(e) = socket.set_reuse_port(true) {
         eprintln!("naso_tcp_bind_reuseport: set_reuse_port error: {:?}", e);
         return 0;
     }
-    
+
     let addr: std::net::SocketAddr = match addr_str.parse() {
         Ok(a) => a,
         Err(e) => {
@@ -376,24 +385,24 @@ pub extern "C" fn naso_tcp_bind_reuseport(addr_ptr: *const u8, addr_len: usize) 
             return 0;
         }
     };
-    
+
     let sock_addr: socket2::SockAddr = addr.into();
     if let Err(e) = socket.bind(&sock_addr) {
         eprintln!("naso_tcp_bind_reuseport: bind error: {:?}", e);
         return 0;
     }
-    
+
     if let Err(e) = socket.listen(1024) {
         eprintln!("naso_tcp_bind_reuseport: listen error: {:?}", e);
         return 0;
     }
-    
+
     let listener: TcpListener = socket.into();
-    
+
     // Ensure listener is in blocking mode for accept()
     let _ = listener.set_nonblocking(false);
     eprintln!("naso_tcp_bind_reuseport: listener is blocking");
-    
+
     let mut table = fd_table().lock().unwrap();
     let fd = table.insert_listener(listener);
     eprintln!("naso_tcp_bind_reuseport: success fd={}", fd);
@@ -406,36 +415,68 @@ pub extern "C" fn naso_tcp_bind_reuseport(addr_ptr: *const u8, addr_len: usize) 
 pub extern "C" fn naso_tcp_accept(listener_fd: u64, out: *mut u64) -> u64 {
     static CALL_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let count = CALL_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-    eprintln!("[NASO_ACCEPT] CALL #{}: listener_fd={}, out={:?}", count, listener_fd, out);
+    eprintln!(
+        "[NASO_ACCEPT] CALL #{}: listener_fd={}, out={:?}",
+        count, listener_fd, out
+    );
     if out.is_null() {
         eprintln!("[NASO_ACCEPT] CALL #{}: null out, returning 0", count);
         return 0;
     }
     let mut table = fd_table().lock().unwrap();
-    eprintln!("[NASO_ACCEPT] CALL #{}: table.listeners.keys() = {:?}", count, table.listeners.keys().collect::<Vec<_>>());
-    eprintln!("[NASO_ACCEPT] CALL #{}: table.streams.keys() = {:?}", count, table.streams.keys().collect::<Vec<_>>());
+    eprintln!(
+        "[NASO_ACCEPT] CALL #{}: table.listeners.keys() = {:?}",
+        count,
+        table.listeners.keys().collect::<Vec<_>>()
+    );
+    eprintln!(
+        "[NASO_ACCEPT] CALL #{}: table.streams.keys() = {:?}",
+        count,
+        table.streams.keys().collect::<Vec<_>>()
+    );
     let Some(listener) = table.listeners.get(&listener_fd) else {
-        eprintln!("[NASO_ACCEPT] CALL #{}: Listener {} not found in table", count, listener_fd);
-        eprintln!("[NASO_ACCEPT] CALL #{}: Available listeners: {:?}", count, table.listeners.keys().collect::<Vec<_>>());
+        eprintln!(
+            "[NASO_ACCEPT] CALL #{}: Listener {} not found in table",
+            count, listener_fd
+        );
+        eprintln!(
+            "[NASO_ACCEPT] CALL #{}: Available listeners: {:?}",
+            count,
+            table.listeners.keys().collect::<Vec<_>>()
+        );
         return 0;
     };
     // Check listener state before cloning
     let raw_fd = listener.as_raw_fd();
     let mut optval: libc::c_int = 0;
     let mut optlen: libc::socklen_t = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
-    let ret = unsafe { libc::getsockopt(raw_fd, libc::SOL_SOCKET, libc::SO_ACCEPTCONN, &mut optval as *mut libc::c_int as *mut libc::c_void, &mut optlen) };
-    eprintln!("[NASO_ACCEPT] CALL #{}: SO_ACCEPTCONN for fd={} = {} (ret={})", count, raw_fd, optval, ret);
+    let ret = unsafe {
+        libc::getsockopt(
+            raw_fd,
+            libc::SOL_SOCKET,
+            libc::SO_ACCEPTCONN,
+            &mut optval as *mut libc::c_int as *mut libc::c_void,
+            &mut optlen,
+        )
+    };
+    eprintln!(
+        "[NASO_ACCEPT] CALL #{}: SO_ACCEPTCONN for fd={} = {} (ret={})",
+        count, raw_fd, optval, ret
+    );
     // Clone the listener (like sync benchmark does) to get independent fd for accept()
     let listener_clone = match listener.try_clone() {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("[NASO_ACCEPT] CALL #{}: failed to clone listener: {:?}", count, e);
+            eprintln!(
+                "[NASO_ACCEPT] CALL #{}: failed to clone listener: {:?}",
+                count, e
+            );
             return 0;
         }
     };
     drop(table);
     eprintln!("[NASO_ACCEPT] CALL #{}: calling accept() on clone", count);
-    
+
     match listener_clone.accept() {
         Ok((stream, _addr)) => {
             eprintln!("[NASO_ACCEPT] CALL #{}: accept() succeeded", count);
@@ -443,11 +484,17 @@ pub extern "C" fn naso_tcp_accept(listener_fd: u64, out: *mut u64) -> u64 {
             let _ = stream.set_nonblocking(false);
             let mut table = fd_table().lock().unwrap();
             let stream_fd = table.insert_stream(stream);
-            eprintln!("[NASO_ACCEPT] CALL #{}: inserted stream_fd={}", count, stream_fd);
+            eprintln!(
+                "[NASO_ACCEPT] CALL #{}: inserted stream_fd={}",
+                count, stream_fd
+            );
             let out_slice = unsafe { std::slice::from_raw_parts_mut(out, 2) };
             out_slice[0] = listener_fd;
             out_slice[1] = stream_fd;
-            eprintln!("[NASO_ACCEPT] CALL #{}: wrote out[0]={}, out[1]={}", count, out_slice[0], out_slice[1]);
+            eprintln!(
+                "[NASO_ACCEPT] CALL #{}: wrote out[0]={}, out[1]={}",
+                count, out_slice[0], out_slice[1]
+            );
             1
         }
         Err(e) => {
@@ -475,29 +522,44 @@ pub extern "C" fn naso_read(fd: u64, buf: *mut u8, max_len: usize) -> usize {
                 let buf_slice = unsafe { std::slice::from_raw_parts_mut(buf, max_len) };
                 buf_slice[..to_copy].copy_from_slice(&reg.read_buffer[..to_copy]);
                 reg.read_buffer.drain(..to_copy);
-                eprintln!(">>> naso_read: returned {} bytes from async buffer for fd={}", to_copy, fd);
+                eprintln!(
+                    ">>> naso_read: returned {} bytes from async buffer for fd={}",
+                    to_copy, fd
+                );
                 return to_copy;
             }
         }
     }
     drop(poll);
-    
+
     let stream_arc = {
         let mut table = fd_table().lock().unwrap();
-        eprintln!(">>> naso_read: LOCKED table, about to call get_stream for fd={}", fd);
-        eprintln!(">>> naso_read: table.streams.keys() = {:?}", table.streams.keys().collect::<Vec<_>>());
+        eprintln!(
+            ">>> naso_read: LOCKED table, about to call get_stream for fd={}",
+            fd
+        );
+        eprintln!(
+            ">>> naso_read: table.streams.keys() = {:?}",
+            table.streams.keys().collect::<Vec<_>>()
+        );
         table.get_stream(fd)
     };
     let Some(stream_arc) = stream_arc else {
-        eprintln!(">>> naso_read: Stream {} not found in table, returning 0", fd);
+        eprintln!(
+            ">>> naso_read: Stream {} not found in table, returning 0",
+            fd
+        );
         let mut table = fd_table().lock().unwrap();
-        eprintln!(">>> naso_read: Available streams: {:?}", table.streams.keys().collect::<Vec<_>>());
+        eprintln!(
+            ">>> naso_read: Available streams: {:?}",
+            table.streams.keys().collect::<Vec<_>>()
+        );
         return 0;
     };
     let buf_slice = unsafe { std::slice::from_raw_parts_mut(buf, max_len) };
-        eprintln!(">>> naso_read: calling stream.read()");
-        let mut stream_guard = stream_arc.lock().unwrap();
-        match std::io::Read::read(&mut *stream_guard, buf_slice) {
+    eprintln!(">>> naso_read: calling stream.read()");
+    let mut stream_guard = stream_arc.lock().unwrap();
+    match std::io::Read::read(&mut *stream_guard, buf_slice) {
         Ok(n) => {
             memory_tracker().record_alloc(n);
             eprintln!(">>> naso_read: read {} bytes from fd={}", n, fd);
@@ -524,7 +586,10 @@ pub extern "C" fn naso_write(fd: u64, buf: *const u8, len: usize) -> usize {
         table.get_stream(fd)
     };
     let Some(stream_arc) = stream_arc else {
-        eprintln!(">>> naso_write: Stream {} not found in table, returning 0", fd);
+        eprintln!(
+            ">>> naso_write: Stream {} not found in table, returning 0",
+            fd
+        );
         return 0;
     };
     let buf_slice = unsafe { std::slice::from_raw_parts(buf, len) };
@@ -568,7 +633,9 @@ pub extern "C" fn naso_get_memory_stats(stats_ptr: *mut MemoryStats) -> u64 {
 /// Get last error message (Naso reads this when FFI returns 0)
 #[unsafe(no_mangle)]
 pub extern "C" fn naso_last_error(out_ptr: *mut u8, max_len: usize) -> usize {
-    if out_ptr.is_null() || max_len == 0 { return 0; }
+    if out_ptr.is_null() || max_len == 0 {
+        return 0;
+    }
     let msg = b"naso_ffi: operation failed\0";
     let copy_len = std::cmp::min(msg.len(), max_len - 1);
     unsafe {
@@ -584,14 +651,28 @@ pub extern "C" fn naso_last_error(out_ptr: *mut u8, max_len: usize) -> usize {
 pub extern "C" fn naso_close(fd: u64) -> u64 {
     eprintln!(">>> naso_close ENTRY: fd={}", fd);
     let mut table = fd_table().lock().unwrap();
-    eprintln!(">>> naso_close: table.streams.keys() = {:?}", table.streams.keys().collect::<Vec<_>>());
-    eprintln!(">>> naso_close: table.listeners.keys() = {:?}", table.listeners.keys().collect::<Vec<_>>());
+    eprintln!(
+        ">>> naso_close: table.streams.keys() = {:?}",
+        table.streams.keys().collect::<Vec<_>>()
+    );
+    eprintln!(
+        ">>> naso_close: table.listeners.keys() = {:?}",
+        table.listeners.keys().collect::<Vec<_>>()
+    );
     if let Some(_stream_arc) = table.streams.remove(&fd) {
         // Stream will be closed when the last Arc reference is dropped
-        eprintln!(">>> naso_close: removed stream fd={}, remaining streams: {}", fd, table.streams.len());
+        eprintln!(
+            ">>> naso_close: removed stream fd={}, remaining streams: {}",
+            fd,
+            table.streams.len()
+        );
         1
     } else {
-        eprintln!(">>> naso_close: fd={} not found in streams, existing streams: {:?}", fd, table.streams.keys().collect::<Vec<_>>());
+        eprintln!(
+            ">>> naso_close: fd={} not found in streams, existing streams: {:?}",
+            fd,
+            table.streams.keys().collect::<Vec<_>>()
+        );
         0
     }
 }
@@ -634,8 +715,11 @@ pub extern "C" fn naso_websocket_upgrade(
     response_ptr: *mut u8,
     response_max_len: usize,
 ) -> u64 {
-    eprintln!(">>> naso_websocket_upgrade called for stream_fd={}", stream_fd);
-    
+    eprintln!(
+        ">>> naso_websocket_upgrade called for stream_fd={}",
+        stream_fd
+    );
+
     if request_ptr.is_null() || response_ptr.is_null() || response_max_len == 0 {
         eprintln!(">>> naso_websocket_upgrade: null pointer or zero response buffer");
         return 0;
@@ -652,10 +736,10 @@ pub extern "C" fn naso_websocket_upgrade(
     };
 
     // Check for WebSocket upgrade request
-    let has_upgrade = request_str.contains("Upgrade: websocket") && 
-                     request_str.contains("Connection: Upgrade") &&
-                     request_str.contains("Sec-WebSocket-Key:");
-    
+    let has_upgrade = request_str.contains("Upgrade: websocket")
+        && request_str.contains("Connection: Upgrade")
+        && request_str.contains("Sec-WebSocket-Key:");
+
     if !has_upgrade {
         eprintln!(">>> naso_websocket_upgrade: not a WebSocket upgrade request");
         return 0;
@@ -663,7 +747,7 @@ pub extern "C" fn naso_websocket_upgrade(
 
     // Generate WebSocket handshake response
     let response = generate_websocket_response(request_str);
-    
+
     // Copy response to output buffer
     let response_bytes = response.as_bytes();
     if response_bytes.len() >= response_max_len {
@@ -676,7 +760,10 @@ pub extern "C" fn naso_websocket_upgrade(
         response_ptr.add(response_bytes.len()).write(0); // Null-terminate
     }
 
-    eprintln!(">>> naso_websocket_upgrade: successful upgrade for stream_fd={}", stream_fd);
+    eprintln!(
+        ">>> naso_websocket_upgrade: successful upgrade for stream_fd={}",
+        stream_fd
+    );
     1
 }
 
@@ -698,7 +785,10 @@ fn generate_websocket_response(request: &str) -> String {
     // Compute the accept key (base64 of key + magic string)
     use base64::Engine;
     let magic = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-    let accept_key = format!("{}", base64::engine::general_purpose::STANDARD.encode(format!("{}{}", key, magic)));
+    let accept_key = format!(
+        "{}",
+        base64::engine::general_purpose::STANDARD.encode(format!("{}{}", key, magic))
+    );
 
     // Build response
     format!(
@@ -716,13 +806,16 @@ fn generate_websocket_response(request: &str) -> String {
 #[unsafe(no_mangle)]
 pub extern "C" fn naso_websocket_send(
     stream_fd: u64,
-    frame_type: u8,  // 1 = text, 2 = binary
-    mask: u8,        // 0 = server-to-client, 1 = client-to-server
+    frame_type: u8, // 1 = text, 2 = binary
+    mask: u8,       // 0 = server-to-client, 1 = client-to-server
     data_ptr: *const u8,
     data_len: usize,
 ) -> u64 {
-    eprintln!(">>> naso_websocket_send called for stream_fd={}, type={}, mask={}", stream_fd, frame_type, mask);
-    
+    eprintln!(
+        ">>> naso_websocket_send called for stream_fd={}, type={}, mask={}",
+        stream_fd, frame_type, mask
+    );
+
     if data_ptr.is_null() || data_len == 0 {
         eprintln!(">>> naso_websocket_send: null data or zero length");
         return 0;
@@ -743,7 +836,11 @@ pub extern "C" fn naso_websocket_send(
     let mut stream_guard = stream_mutex.lock().unwrap();
     match stream_guard.write_all(frame_bytes) {
         Ok(()) => {
-            eprintln!(">>> naso_websocket_send: wrote {} bytes to stream {}", frame_bytes.len(), stream_fd);
+            eprintln!(
+                ">>> naso_websocket_send: wrote {} bytes to stream {}",
+                frame_bytes.len(),
+                stream_fd
+            );
             frame_bytes.len() as u64
         }
         Err(e) => {
@@ -765,7 +862,7 @@ pub extern "C" fn naso_websocket_recv(
     payload_len_out: *mut usize,
 ) -> u64 {
     eprintln!(">>> naso_websocket_recv called for stream_fd={}", stream_fd);
-    
+
     if frame_type_out.is_null() || mask_out.is_null() || data_ptr.is_null() || data_max_len == 0 {
         eprintln!(">>> naso_websocket_recv: null output pointers or zero buffer");
         return 0;
@@ -788,12 +885,23 @@ pub extern "C" fn naso_websocket_recv(
                 return 0;
             }
 
-            match decode_websocket_frame(&buffer[..bytes_read], frame_type_out, mask_out, data_ptr, data_max_len) {
+            match decode_websocket_frame(
+                &buffer[..bytes_read],
+                frame_type_out,
+                mask_out,
+                data_ptr,
+                data_max_len,
+            ) {
                 Ok(payload_len) => {
                     if !payload_len_out.is_null() {
-                        unsafe { *payload_len_out = payload_len; }
+                        unsafe {
+                            *payload_len_out = payload_len;
+                        }
                     }
-                    eprintln!(">>> naso_websocket_recv: successfully parsed frame, payload length {}", payload_len);
+                    eprintln!(
+                        ">>> naso_websocket_recv: successfully parsed frame, payload length {}",
+                        payload_len
+                    );
                     1
                 }
                 Err(e) => {
@@ -812,13 +920,9 @@ pub extern "C" fn naso_websocket_recv(
 /// Send WebSocket ping frame
 /// Returns bytes written on success, 0 on failure
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_websocket_ping(
-    stream_fd: u64,
-    data_ptr: *const u8,
-    data_len: usize,
-) -> u64 {
+pub extern "C" fn naso_websocket_ping(stream_fd: u64, data_ptr: *const u8, data_len: usize) -> u64 {
     eprintln!(">>> naso_websocket_ping called for stream_fd={}", stream_fd);
-    
+
     if data_ptr.is_null() || data_len == 0 {
         // Ping with empty payload is valid
         // Just send a simple ping frame
@@ -833,42 +937,38 @@ pub extern "C" fn naso_websocket_ping(
         let stream_mutex = stream_arc.unwrap();
         let mut stream_guard = stream_mutex.lock().unwrap();
         match stream_guard.write_all(frame_bytes) {
-                Ok(()) => frame_bytes.len() as u64,
-                Err(e) => {
-                    eprintln!(">>> naso_websocket_ping: write error: {:?}", e);
-                    0
-                }
+            Ok(()) => frame_bytes.len() as u64,
+            Err(e) => {
+                eprintln!(">>> naso_websocket_ping: write error: {:?}", e);
+                0
             }
-        } else {
-            // Ping with data payload
-            let stream_arc = get_stream_mut(stream_fd);
-            if stream_arc.is_none() {
-                return 0;
-            }
+        }
+    } else {
+        // Ping with data payload
+        let stream_arc = get_stream_mut(stream_fd);
+        if stream_arc.is_none() {
+            return 0;
+        }
 
-            let frame = encode_websocket_frame(0, 0, data_ptr, data_len);
-            let frame_bytes = frame.as_bytes();
+        let frame = encode_websocket_frame(0, 0, data_ptr, data_len);
+        let frame_bytes = frame.as_bytes();
 
-            let stream_mutex = stream_arc.unwrap();
-            let mut stream_guard = stream_mutex.lock().unwrap();
-            match stream_guard.write_all(frame_bytes) {
-                Ok(()) => frame_bytes.len() as u64,
-                Err(e) => {
-                    eprintln!(">>> naso_websocket_ping: write error: {:?}", e);
-                    0
-                }
+        let stream_mutex = stream_arc.unwrap();
+        let mut stream_guard = stream_mutex.lock().unwrap();
+        match stream_guard.write_all(frame_bytes) {
+            Ok(()) => frame_bytes.len() as u64,
+            Err(e) => {
+                eprintln!(">>> naso_websocket_ping: write error: {:?}", e);
+                0
             }
         }
     }
+}
 
 /// Send WebSocket pong frame
 /// Returns bytes written on success, 0 on failure
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_websocket_pong(
-    stream_fd: u64,
-    data_ptr: *const u8,
-    data_len: usize,
-) -> u64 {
+pub extern "C" fn naso_websocket_pong(stream_fd: u64, data_ptr: *const u8, data_len: usize) -> u64 {
     eprintln!(">>> naso_websocket_pong called for stream_fd={}", stream_fd);
 
     let stream_arc = get_stream_mut(stream_fd);
@@ -898,7 +998,10 @@ pub extern "C" fn naso_websocket_close(
     reason_ptr: *const u8,
     reason_len: usize,
 ) -> u64 {
-    eprintln!(">>> naso_websocket_close called for stream_fd={}, status={}", stream_fd, status_code);
+    eprintln!(
+        ">>> naso_websocket_close called for stream_fd={}, status={}",
+        stream_fd, status_code
+    );
 
     let stream_arc = get_stream_mut(stream_fd);
     if stream_arc.is_none() {
@@ -934,18 +1037,18 @@ pub extern "C" fn naso_websocket_close(
 /// Validate WebSocket frame (RFC 6455)
 /// Returns 1 if frame is valid, 0 if invalid
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_websocket_validate_frame(
-    frame_ptr: *const u8,
-    frame_len: usize,
-) -> u64 {
-    eprintln!(">>> naso_websocket_validate_frame called, length={}", frame_len);
-    
+pub extern "C" fn naso_websocket_validate_frame(frame_ptr: *const u8, frame_len: usize) -> u64 {
+    eprintln!(
+        ">>> naso_websocket_validate_frame called, length={}",
+        frame_len
+    );
+
     if frame_ptr.is_null() || frame_len < 2 {
         return 0;
     }
 
     let frame_bytes = unsafe { std::slice::from_raw_parts(frame_ptr, frame_len) };
-    
+
     match validate_websocket_frame(frame_bytes) {
         true => 1,
         false => {
@@ -962,11 +1065,18 @@ fn get_stream_mut(fd: u64) -> Option<Arc<Mutex<std::net::TcpStream>>> {
 }
 
 // WebSocket frame encoding functions
-fn encode_websocket_frame(frame_type: u8, mask: u8, data_ptr: *const u8, data_len: usize) -> String {
-    let payload = if data_ptr.is_null() { vec![] } else {
+fn encode_websocket_frame(
+    frame_type: u8,
+    mask: u8,
+    data_ptr: *const u8,
+    data_len: usize,
+) -> String {
+    let payload = if data_ptr.is_null() {
+        vec![]
+    } else {
         unsafe { std::slice::from_raw_parts(data_ptr, data_len).to_vec() }
     };
-    
+
     let fin = 1; // Final fragment
     let opcode = match frame_type {
         1 => 0x1, // Text frame
@@ -975,23 +1085,23 @@ fn encode_websocket_frame(frame_type: u8, mask: u8, data_ptr: *const u8, data_le
         0 => 0xA, // Pong frame
         _ => 0x2, // Default to binary
     };
-    
+
     // Build frame header
     let mut frame = Vec::new();
-    
+
     // First byte: FIN + RSV + opcode
     let first_byte = (fin << 7) | opcode;
     frame.push(first_byte);
-    
+
     // Length encoding
     let mut len_bytes = encode_length(payload.len());
     frame.append(&mut len_bytes);
-    
+
     // Mask (for client-to-server frames)
     if mask == 1 {
         let mask_bytes: [u8; 4] = rand::random();
         frame.extend_from_slice(&mask_bytes);
-        
+
         // Apply mask to payload
         for (i, byte) in payload.iter().enumerate() {
             frame.push(byte ^ mask_bytes[i % 4]);
@@ -999,7 +1109,7 @@ fn encode_websocket_frame(frame_type: u8, mask: u8, data_ptr: *const u8, data_le
     } else {
         frame.extend_from_slice(&payload);
     }
-    
+
     // Convert to string
     String::from_utf8(frame).unwrap_or_default()
 }
@@ -1010,26 +1120,42 @@ fn encode_length(len: usize) -> Vec<u8> {
     } else if len <= 65535 {
         vec![126, (len >> 8) as u8, len as u8]
     } else {
-        vec![127, (len >> 56) as u8, (len >> 48) as u8, (len >> 40) as u8, (len >> 32) as u8, (len >> 24) as u8, (len >> 16) as u8, (len >> 8) as u8, len as u8]
+        vec![
+            127,
+            (len >> 56) as u8,
+            (len >> 48) as u8,
+            (len >> 40) as u8,
+            (len >> 32) as u8,
+            (len >> 24) as u8,
+            (len >> 16) as u8,
+            (len >> 8) as u8,
+            len as u8,
+        ]
     }
 }
 
 fn encode_close_frame(status_code: u16, reason: String) -> String {
     let mut frame = Vec::new();
-    
+
     // Close frame opcode
     frame.push(0x8); // Close frame
-    
+
     // Status code + reason
     frame.push(0x3); // Control frame payload length <= 125
     frame.push((status_code >> 8) as u8);
     frame.push(status_code as u8);
     frame.extend_from_slice(reason.as_bytes());
-    
+
     String::from_utf8(frame).unwrap_or_default()
 }
 
-fn decode_websocket_frame(frame_bytes: &[u8], frame_type_out: *mut u8, mask_out: *mut u8, data_ptr: *mut u8, data_max_len: usize) -> Result<usize, String> {
+fn decode_websocket_frame(
+    frame_bytes: &[u8],
+    frame_type_out: *mut u8,
+    mask_out: *mut u8,
+    data_ptr: *mut u8,
+    data_max_len: usize,
+) -> Result<usize, String> {
     if frame_bytes.len() < 2 {
         return Err("Frame too short".to_string());
     }
@@ -1041,9 +1167,7 @@ fn decode_websocket_frame(frame_bytes: &[u8], frame_type_out: *mut u8, mask_out:
     // Determine payload length
     let mut payload_start = 2;
     let payload_len = match frame_bytes[1] {
-        len if len <= 125 => {
-            len as usize
-        }
+        len if len <= 125 => len as usize,
         len @ 126 => {
             if frame_bytes.len() < 4 {
                 return Err("Incomplete frame length".to_string());
@@ -1078,7 +1202,11 @@ fn decode_websocket_frame(frame_bytes: &[u8], frame_type_out: *mut u8, mask_out:
     // Copy payload to output buffer
     if data_max_len > 0 && payload_len <= data_max_len {
         unsafe {
-            std::ptr::copy_nonoverlapping(frame_bytes.as_ptr().add(payload_start), data_ptr, payload_len);
+            std::ptr::copy_nonoverlapping(
+                frame_bytes.as_ptr().add(payload_start),
+                data_ptr,
+                payload_len,
+            );
             data_ptr.add(payload_len).write(0);
         }
     }
@@ -1116,11 +1244,15 @@ fn validate_websocket_frame(frame_bytes: &[u8]) -> bool {
     let payload_len = match frame_bytes[1] {
         len if len <= 125 => len as usize,
         len @ 126 => {
-            if frame_bytes.len() < 4 { return false; }
+            if frame_bytes.len() < 4 {
+                return false;
+            }
             ((frame_bytes[2] as usize) << 8) | (frame_bytes[3] as usize)
         }
         len @ 127 => {
-            if frame_bytes.len() < 10 { return false; }
+            if frame_bytes.len() < 10 {
+                return false;
+            }
             let mut len_val = 0usize;
             for i in 2..10 {
                 len_val = (len_val << 8) | (frame_bytes[i] as usize);
@@ -1149,9 +1281,9 @@ fn validate_websocket_frame(frame_bytes: &[u8]) -> bool {
 #[cfg(feature = "async-runtime-ffi")]
 mod async_runtime_ffi {
     use super::*;
-    use async_runtime::{Runtime, RuntimeConfig, RuntimeHandle, JoinHandle};
-    use std::sync::{Arc, Mutex, OnceLock};
+    use async_runtime::{JoinHandle, Runtime, RuntimeConfig, RuntimeHandle};
     use std::sync::atomic::Ordering;
+    use std::sync::{Arc, Mutex, OnceLock};
 
     /// Global async runtime state (stores RuntimeHandle)
     static ASYNC_RUNTIME: OnceLock<Mutex<Option<RuntimeHandle>>> = OnceLock::new();
@@ -1228,7 +1360,11 @@ mod async_runtime_ffi {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn naso_spawn(rt: *mut AsyncRuntimeHandle, task_fn: *const u8, task_len: usize) -> *mut TaskHandle {
+    pub extern "C" fn naso_spawn(
+        rt: *mut AsyncRuntimeHandle,
+        task_fn: *const u8,
+        task_len: usize,
+    ) -> *mut TaskHandle {
         if rt.is_null() || task_fn.is_null() {
             return std::ptr::null_mut();
         }
@@ -1240,7 +1376,7 @@ mod async_runtime_ffi {
         let join_handle = handle.spawn(async {});
 
         let task_handle = Box::into_raw(Box::new(TaskHandle {
-            inner: Box::into_raw(Box::new(join_handle))
+            inner: Box::into_raw(Box::new(join_handle)),
         }));
         task_handle
     }
@@ -1267,7 +1403,6 @@ mod async_runtime_ffi {
         }
     }
 }
-
 
 // ============================================================================
 // YIELD / AWAIT FFI
@@ -1303,124 +1438,138 @@ pub extern "C" fn naso_await(future_ptr: *mut u8) -> u64 {
 
 #[cfg(feature = "async-runtime-ffi")]
 mod future_ffi {
-// ============================================================================
-// FUTURE FFI
-// ============================================================================
+    // ============================================================================
+    // FUTURE FFI
+    // ============================================================================
 
-#[repr(C)]
-pub struct FutureHandle {
-    inner: *mut async_runtime::NFuture<Vec<u8>>,
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_future_new() -> *mut FutureHandle {
-    // Generic future creation for Vec<u8>
-    let future = async_runtime::NFuture::<Vec<u8>>::new();
-    let handle = Box::into_raw(Box::new(FutureHandle {
-        inner: Box::into_raw(Box::new(future)),
-    }));
-    handle
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_future_complete(fut: *mut FutureHandle, value_ptr: *const u8, value_len: usize) -> u64 {
-    if fut.is_null() || value_ptr.is_null() {
-        return 0;
+    #[repr(C)]
+    pub struct FutureHandle {
+        inner: *mut async_runtime::NFuture<Vec<u8>>,
     }
-    let handle = unsafe { &mut *fut };
-    let future = unsafe { &mut *handle.inner };
-    
-    let value = unsafe { std::slice::from_raw_parts(value_ptr, value_len) };
-    future.complete(value.to_vec());
-    1
-}
 
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_future_get_result(fut: *mut FutureHandle, out_ptr: *mut u8, out_len: usize) -> u64 {
-    if fut.is_null() || out_ptr.is_null() {
-        return 0;
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_future_new() -> *mut FutureHandle {
+        // Generic future creation for Vec<u8>
+        let future = async_runtime::NFuture::<Vec<u8>>::new();
+        let handle = Box::into_raw(Box::new(FutureHandle {
+            inner: Box::into_raw(Box::new(future)),
+        }));
+        handle
     }
-    let handle = unsafe { &*fut };
-    let future = unsafe { &*handle.inner };
-    
-    if let Some(result) = future.take_result() {
-        let len = result.len().min(out_len);
-        unsafe { std::ptr::copy_nonoverlapping(result.as_ptr(), out_ptr, len) };
-        len as u64
-    } else {
-        0
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_future_complete(
+        fut: *mut FutureHandle,
+        value_ptr: *const u8,
+        value_len: usize,
+    ) -> u64 {
+        if fut.is_null() || value_ptr.is_null() {
+            return 0;
+        }
+        let handle = unsafe { &mut *fut };
+        let future = unsafe { &mut *handle.inner };
+
+        let value = unsafe { std::slice::from_raw_parts(value_ptr, value_len) };
+        future.complete(value.to_vec());
+        1
     }
-}
 
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_future_free(fut: *mut FutureHandle) {
-    if fut.is_null() {
-        return;
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_future_get_result(
+        fut: *mut FutureHandle,
+        out_ptr: *mut u8,
+        out_len: usize,
+    ) -> u64 {
+        if fut.is_null() || out_ptr.is_null() {
+            return 0;
+        }
+        let handle = unsafe { &*fut };
+        let future = unsafe { &*handle.inner };
+
+        if let Some(result) = future.take_result() {
+            let len = result.len().min(out_len);
+            unsafe { std::ptr::copy_nonoverlapping(result.as_ptr(), out_ptr, len) };
+            len as u64
+        } else {
+            0
+        }
     }
-    let handle = unsafe { Box::from_raw(fut) };
-    if !handle.inner.is_null() {
-        let _ = unsafe { Box::from_raw(handle.inner) };
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_future_free(fut: *mut FutureHandle) {
+        if fut.is_null() {
+            return;
+        }
+        let handle = unsafe { Box::from_raw(fut) };
+        if !handle.inner.is_null() {
+            let _ = unsafe { Box::from_raw(handle.inner) };
+        }
     }
-}
 
-// ============================================================================
-// CHANNEL FFI
-// ============================================================================
+    // ============================================================================
+    // CHANNEL FFI
+    // ============================================================================
 
-#[repr(C)]
-pub struct ChannelHandle {
-    sender: async_runtime::NSender<Vec<u8>>,
-    receiver: async_runtime::NReceiver<Vec<u8>>,
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_channel_new(capacity: usize) -> *mut std::ffi::c_void {
-    let (sender, receiver) = async_runtime::nchannel::<Vec<u8>>(capacity);
-    let handle = Box::into_raw(Box::new(ChannelHandle { sender, receiver }));
-    handle as *mut std::ffi::c_void
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_sender_send(sender: *mut async_runtime::NSender<Vec<u8>>, value_ptr: *const u8, value_len: usize) -> u64 {
-    if sender.is_null() || value_ptr.is_null() {
-        return 0;
+    #[repr(C)]
+    pub struct ChannelHandle {
+        sender: async_runtime::NSender<Vec<u8>>,
+        receiver: async_runtime::NReceiver<Vec<u8>>,
     }
-    let handle = unsafe { &mut *sender };
-    let value = unsafe { std::slice::from_raw_parts(value_ptr, value_len) };
-    let _ = handle.send(value.to_vec());
-    1
-}
 
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_receiver_recv(receiver: *mut async_runtime::NReceiver<Vec<u8>>, out_ptr: *mut u8, out_len: usize) -> u64 {
-    if receiver.is_null() || out_ptr.is_null() {
-        return 0;
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_channel_new(capacity: usize) -> *mut std::ffi::c_void {
+        let (sender, receiver) = async_runtime::nchannel::<Vec<u8>>(capacity);
+        let handle = Box::into_raw(Box::new(ChannelHandle { sender, receiver }));
+        handle as *mut std::ffi::c_void
     }
-    let handle = unsafe { &mut *receiver };
-    if let Some(value) = handle.recv() {
-        let len = value.len().min(out_len);
-        unsafe { std::ptr::copy_nonoverlapping(value.as_ptr(), out_ptr, len) };
-        len as u64
-    } else {
-        0
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_sender_send(
+        sender: *mut async_runtime::NSender<Vec<u8>>,
+        value_ptr: *const u8,
+        value_len: usize,
+    ) -> u64 {
+        if sender.is_null() || value_ptr.is_null() {
+            return 0;
+        }
+        let handle = unsafe { &mut *sender };
+        let value = unsafe { std::slice::from_raw_parts(value_ptr, value_len) };
+        let _ = handle.send(value.to_vec());
+        1
     }
-}
 
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_channel_free(channel: *mut std::ffi::c_void) {
-    if channel.is_null() {
-        return;
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_receiver_recv(
+        receiver: *mut async_runtime::NReceiver<Vec<u8>>,
+        out_ptr: *mut u8,
+        out_len: usize,
+    ) -> u64 {
+        if receiver.is_null() || out_ptr.is_null() {
+            return 0;
+        }
+        let handle = unsafe { &mut *receiver };
+        if let Some(value) = handle.recv() {
+            let len = value.len().min(out_len);
+            unsafe { std::ptr::copy_nonoverlapping(value.as_ptr(), out_ptr, len) };
+            len as u64
+        } else {
+            0
+        }
     }
-    let _ = unsafe { Box::from_raw(channel as *mut ChannelHandle) };
-}
 
-
-}// ============================================================================
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_channel_free(channel: *mut std::ffi::c_void) {
+        if channel.is_null() {
+            return;
+        }
+        let _ = unsafe { Box::from_raw(channel as *mut ChannelHandle) };
+    }
+} // ============================================================================
 // ASYNC I/O FFI (using mio for epoll/kqueue)
 // ============================================================================
 
-use mio::{Events, Interest, Poll, Token};
 use mio::unix::SourceFd;
+use mio::{Events, Interest, Poll, Token};
 use std::net::TcpStream;
 use std::os::unix::io::{AsRawFd, FromRawFd};
 use std::task::Waker;
@@ -1483,13 +1632,19 @@ impl AsyncPoll {
         })
     }
 
-    fn register_listener(&mut self, listener_fd: u64, out_ptr: *mut u64, callback: usize) -> std::io::Result<Token> {
+    fn register_listener(
+        &mut self,
+        listener_fd: u64,
+        out_ptr: *mut u64,
+        callback: usize,
+    ) -> std::io::Result<Token> {
         // Remove any existing listener registration for this fd to avoid duplicate registrations
-        self.registrations.retain(|_, reg| !(reg.is_listener && reg.fd == listener_fd));
-        
+        self.registrations
+            .retain(|_, reg| !(reg.is_listener && reg.fd == listener_fd));
+
         let token = Token(self.next_token);
         self.next_token += 1;
-        
+
         // gVisor epoll doesn't work with cloned sockets or raw FD registration.
         // Don't register with mio. Instead, we'll check listeners directly in poll_once
         // using non-blocking accept().
@@ -1503,7 +1658,11 @@ impl AsyncPoll {
                 if let Ok(listener_clone) = listener_clone {
                     let mut mio_listener = mio::net::TcpListener::from_std(listener_clone);
                     // Register with mio for READABLE events
-                    if let Err(e) = self.poll.registry().register(&mut mio_listener, token, Interest::READABLE) {
+                    if let Err(e) =
+                        self.poll
+                            .registry()
+                            .register(&mut mio_listener, token, Interest::READABLE)
+                    {
                         None
                     } else {
                         Some(MioSource::Listener(mio_listener))
@@ -1517,14 +1676,14 @@ impl AsyncPoll {
         } else {
             None
         };
-        
+
         // Zero the out buffer (Naso may not zero-initialize)
         unsafe {
             let out_ptr = out_ptr as *mut u64;
             std::ptr::write(out_ptr, 0);
             std::ptr::write(out_ptr.add(1), 0);
         }
-        
+
         self.registrations.insert(
             token,
             AsyncRegistration {
@@ -1548,15 +1707,18 @@ impl AsyncPoll {
                 read_buffer: Vec::new(),
             },
         );
-        
-        eprintln!("REGISTER_LISTENER: returning token={:?} (no background thread, polling in naso_yield)", token);
+
+        eprintln!(
+            "REGISTER_LISTENER: returning token={:?} (no background thread, polling in naso_yield)",
+            token
+        );
         Ok(token)
     }
 
     fn register_stream(&mut self, stream_fd: u64, interest: Interest) -> std::io::Result<Token> {
         let token = Token(self.next_token);
         self.next_token += 1;
-        
+
         // Get the stream from FD table and clone it for mio
         let stream_clone = {
             let mut table = fd_table().lock().unwrap();
@@ -1564,14 +1726,19 @@ impl AsyncPoll {
                 let stream_guard = stream_arc.lock().unwrap();
                 stream_guard.try_clone().unwrap()
             } else {
-                return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "Stream not found in FD table"));
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "Stream not found in FD table",
+                ));
             }
         };
-        
+
         let mut source = mio::net::TcpStream::from_std(stream_clone);
-        
-        self.poll.registry().register(&mut source, token, interest)?;
-        
+
+        self.poll
+            .registry()
+            .register(&mut source, token, interest)?;
+
         self.registrations.insert(
             token,
             AsyncRegistration {
@@ -1595,25 +1762,34 @@ impl AsyncPoll {
                 read_buffer: Vec::new(),
             },
         );
-        
+
         Ok(token)
     }
 
-    fn register_stream_with_buffer(&mut self, stream_fd: u64, interest: Interest, buf_ptr: usize, buf_len: usize, callback: usize, out_token: *mut u64) {
+    fn register_stream_with_buffer(
+        &mut self,
+        stream_fd: u64,
+        interest: Interest,
+        buf_ptr: usize,
+        buf_len: usize,
+        callback: usize,
+        out_token: *mut u64,
+    ) {
         // Remove any existing stream registration for this fd to avoid duplicates
-        self.registrations.retain(|_, reg| !(reg.is_listener == false && reg.fd == stream_fd));
-        
+        self.registrations
+            .retain(|_, reg| !(reg.is_listener == false && reg.fd == stream_fd));
+
         let token = Token(self.next_token);
         self.next_token += 1;
         let token_value = token.0 as u64;
-        
+
         // Write token to out parameter
         if !out_token.is_null() {
             unsafe {
                 std::ptr::write(out_token, token_value);
             }
         }
-        
+
         // Get the stream from FD table and clone it for mio
         let source = {
             let mut table = fd_table().lock().unwrap();
@@ -1623,21 +1799,28 @@ impl AsyncPoll {
                     stream_guard.try_clone().unwrap()
                 };
                 drop(table);
-                
+
                 let mut mio_source = mio::net::TcpStream::from_std(stream_clone);
-                
+
                 // Register with mio poll for the requested interest
-                if let Err(e) = self.poll.registry().register(&mut mio_source, token, interest) {
+                if let Err(e) = self
+                    .poll
+                    .registry()
+                    .register(&mut mio_source, token, interest)
+                {
                     eprintln!("REGISTER_STREAM_WITH_BUFFER: mio register error: {:?}", e);
                 }
-                
+
                 Some(MioSource::Stream(mio_source))
             } else {
-                eprintln!("REGISTER_STREAM_WITH_BUFFER: ERROR - stream_fd={} NOT in FD table!", stream_fd);
+                eprintln!(
+                    "REGISTER_STREAM_WITH_BUFFER: ERROR - stream_fd={} NOT in FD table!",
+                    stream_fd
+                );
                 None
             }
         };
-        
+
         self.registrations.insert(
             token,
             AsyncRegistration {
@@ -1661,8 +1844,11 @@ impl AsyncPoll {
                 read_buffer: Vec::new(),
             },
         );
-        
-        eprintln!("REGISTER_STREAM_WITH_BUFFER: returning token={:?}", token_value);
+
+        eprintln!(
+            "REGISTER_STREAM_WITH_BUFFER: returning token={:?}",
+            token_value
+        );
     }
 
     fn reregister(&mut self, token: Token, interest: Interest) -> std::io::Result<()> {
@@ -1671,23 +1857,30 @@ impl AsyncPoll {
                 // For listeners, we need to get the listener from the FD table
                 let mut table = fd_table().lock().unwrap();
                 let Some(listener) = table.listeners.get(&reg.fd) else {
-                    return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "Listener not found"));
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        "Listener not found",
+                    ));
                 };
                 let listener_clone = listener.try_clone()?;
                 drop(table);
-                
+
                 let mut source = mio::net::TcpListener::from_std(listener_clone);
-                
-                self.poll.registry().reregister(&mut source, token, interest)?;
-                
+
+                self.poll
+                    .registry()
+                    .reregister(&mut source, token, interest)?;
+
                 reg.source = Some(MioSource::Listener(source));
                 reg.interest = interest;
             } else {
                 let stream = unsafe { TcpStream::from_raw_fd(reg.fd as i32) };
                 let mut source = mio::net::TcpStream::from_std(stream);
-                
-                self.poll.registry().reregister(&mut source, token, interest)?;
-                
+
+                self.poll
+                    .registry()
+                    .reregister(&mut source, token, interest)?;
+
                 reg.source = Some(MioSource::Stream(source));
                 reg.interest = interest;
             }
@@ -1703,12 +1896,13 @@ impl AsyncPoll {
 
     fn check_listeners_for_accept(&mut self) {
         // Collect listener tokens first to avoid borrow issues
-        let listener_tokens: Vec<Token> = self.registrations
+        let listener_tokens: Vec<Token> = self
+            .registrations
             .iter()
             .filter(|(_, reg)| reg.is_listener && reg.out_ptr != 0)
             .map(|(token, _)| *token)
             .collect();
-        
+
         for token in listener_tokens {
             if let Some(reg) = self.registrations.get_mut(&token) {
                 if reg.is_listener && reg.out_ptr != 0 {
@@ -1716,7 +1910,11 @@ impl AsyncPoll {
                     eprintln!("check_listeners: checking listener_fd={}", reg.fd);
                     // Use the listener directly from the fd_table (hold lock briefly for accept)
                     let mut table = fd_table().lock().unwrap();
-                    eprintln!("check_listeners: fd_table listeners={:?}, streams={:?}", table.listeners.keys().collect::<Vec<_>>(), table.streams.keys().collect::<Vec<_>>());
+                    eprintln!(
+                        "check_listeners: fd_table listeners={:?}, streams={:?}",
+                        table.listeners.keys().collect::<Vec<_>>(),
+                        table.streams.keys().collect::<Vec<_>>()
+                    );
                     if let Some(listener) = table.listeners.get(&reg.fd) {
                         eprintln!("check_listeners: calling accept on listener_fd={}", reg.fd);
                         // Debug: print listener local address
@@ -1738,14 +1936,25 @@ impl AsyncPoll {
                                         std::ptr::write(out_ptr, reg.fd);
                                         std::ptr::write(out_ptr.add(1), fd as u64);
                                     }
-                                    eprintln!("check_listeners: accepted new connection, listener_fd={}, stream_fd={}", reg.fd, fd);
+                                    eprintln!(
+                                        "check_listeners: accepted new connection, listener_fd={}, stream_fd={}",
+                                        reg.fd, fd
+                                    );
                                     reg.accept_completed = true;
                                 }
                                 Err(e) => {
-                                    if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::Interrupted {
-                                        eprintln!("check_listeners: WouldBlock on listener_fd={}", reg.fd);
+                                    if e.kind() == std::io::ErrorKind::WouldBlock
+                                        || e.kind() == std::io::ErrorKind::Interrupted
+                                    {
+                                        eprintln!(
+                                            "check_listeners: WouldBlock on listener_fd={}",
+                                            reg.fd
+                                        );
                                     } else {
-                                        eprintln!("check_listeners: accept error on listener_fd={}: {:?}", reg.fd, e);
+                                        eprintln!(
+                                            "check_listeners: accept error on listener_fd={}: {:?}",
+                                            reg.fd, e
+                                        );
                                     }
                                 }
                             }
@@ -1761,20 +1970,26 @@ impl AsyncPoll {
         }
     }
 
-fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result<i32> {
-    let result = self.poll.poll(&mut self.events, timeout);
-    match result {
-        Ok(_) => {
-            let count = self.events.iter().count() as i32;
-                
-            // gVisor: mio doesn't generate events for listeners, so check all listeners directly
-            // using non-blocking accept. Do this BEFORE processing mio events.
-            self.check_listeners_for_accept();
-                
+    fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result<i32> {
+        let result = self.poll.poll(&mut self.events, timeout);
+        match result {
+            Ok(_) => {
+                let count = self.events.iter().count() as i32;
+
+                // gVisor: mio doesn't generate events for listeners, so check all listeners directly
+                // using non-blocking accept. Do this BEFORE processing mio events.
+                self.check_listeners_for_accept();
+
                 for event in &self.events {
                     let token = event.token();
                     if let Some(reg) = self.registrations.get_mut(&token) {
-                        eprintln!(">>> poll_once: event for fd={}, readable={}, writable={}, is_listener={}", reg.fd, event.is_readable(), event.is_writable(), reg.is_listener);
+                        eprintln!(
+                            ">>> poll_once: event for fd={}, readable={}, writable={}, is_listener={}",
+                            reg.fd,
+                            event.is_readable(),
+                            event.is_writable(),
+                            reg.is_listener
+                        );
                         if reg.is_listener {
                             // For listeners, accept the connection and write to out_ptr
                             if reg.out_ptr != 0 {
@@ -1796,7 +2011,10 @@ fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result
                                                     std::ptr::write(out_ptr, reg.fd);
                                                     std::ptr::write(out_ptr.add(1), fd);
                                                 }
-                                                eprintln!("poll_once: accepted new connection, listener_fd={}, stream_fd={}", reg.fd, fd);
+                                                eprintln!(
+                                                    "poll_once: accepted new connection, listener_fd={}, stream_fd={}",
+                                                    reg.fd, fd
+                                                );
                                                 // Set accept completion flag for polling model
                                                 reg.accept_completed = true;
                                                 // Clear out_ptr so we don't accept again until re-registered
@@ -1812,7 +2030,8 @@ fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result
                         } else {
                             // For streams, check if readable/writable and call callbacks
                             if event.is_readable() && reg.read_callback != 0 {
-                                let callback: extern "C" fn(*mut u8) = unsafe { std::mem::transmute(reg.read_callback) };
+                                let callback: extern "C" fn(*mut u8) =
+                                    unsafe { std::mem::transmute(reg.read_callback) };
                                 let state_ptr = std::ptr::null_mut::<u8>(); // Could pass state here
                                 callback(state_ptr);
                             }
@@ -1822,7 +2041,12 @@ fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result
                                 // Actually do the read into user buffer using the mio source
                                 if reg.read_buf_ptr != 0 && reg.read_buf_len > 0 {
                                     if let Some(MioSource::Stream(ref mut source)) = reg.source {
-                                        let buf_slice = unsafe { std::slice::from_raw_parts_mut(reg.read_buf_ptr as *mut u8, reg.read_buf_len) };
+                                        let buf_slice = unsafe {
+                                            std::slice::from_raw_parts_mut(
+                                                reg.read_buf_ptr as *mut u8,
+                                                reg.read_buf_len,
+                                            )
+                                        };
                                         match source.read(buf_slice) {
                                             Ok(n) => {
                                                 if n > 0 {
@@ -1832,7 +2056,9 @@ fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result
                                                     reg.bytes_read = 0;
                                                 }
                                             }
-                                            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                                            Err(ref e)
+                                                if e.kind() == std::io::ErrorKind::WouldBlock =>
+                                            {
                                                 // No data available yet
                                             }
                                             Err(e) => {
@@ -1843,7 +2069,8 @@ fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result
                                 }
                             }
                             if event.is_writable() && reg.write_callback != 0 {
-                                let callback: extern "C" fn(*mut u8) = unsafe { std::mem::transmute(reg.write_callback) };
+                                let callback: extern "C" fn(*mut u8) =
+                                    unsafe { std::mem::transmute(reg.write_callback) };
                                 let state_ptr = std::ptr::null_mut::<u8>(); // Could pass state here
                                 callback(state_ptr);
                             }
@@ -1853,12 +2080,20 @@ fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result
                                 // Actually do the write from user buffer using the mio source
                                 if reg.write_buf_ptr != 0 && reg.write_buf_len > 0 {
                                     if let Some(MioSource::Stream(ref mut source)) = reg.source {
-                                        let buf_slice = unsafe { std::slice::from_raw_parts(reg.write_buf_ptr as *const u8, reg.write_buf_len) };
+                                        let buf_slice = unsafe {
+                                            std::slice::from_raw_parts(
+                                                reg.write_buf_ptr as *const u8,
+                                                reg.write_buf_len,
+                                            )
+                                        };
                                         match source.write(buf_slice) {
                                             Ok(n) => {
                                                 if n > 0 {
                                                     reg.bytes_written = n;
-                                                    eprintln!("poll_once: wrote {} bytes from user buffer for fd={}", n, reg.fd);
+                                                    eprintln!(
+                                                        "poll_once: wrote {} bytes from user buffer for fd={}",
+                                                        n, reg.fd
+                                                    );
                                                     // Advance buffer pointer for partial writes
                                                     reg.write_buf_ptr = reg.write_buf_ptr + n;
                                                     reg.write_buf_len -= n;
@@ -1868,14 +2103,25 @@ fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result
                                                         // More data to write, need another WRITABLE event
                                                         reg.write_completed = false;
                                                         // Re-register interest to include WRITABLE
-                                                        reg.interest = Interest::READABLE | Interest::WRITABLE;
-                                                        if let Some(MioSource::Stream(ref mut source)) = reg.source {
-                                                            let _ = self.poll.registry().reregister(source, token, reg.interest);
+                                                        reg.interest =
+                                                            Interest::READABLE | Interest::WRITABLE;
+                                                        if let Some(MioSource::Stream(
+                                                            ref mut source,
+                                                        )) = reg.source
+                                                        {
+                                                            let _ =
+                                                                self.poll.registry().reregister(
+                                                                    source,
+                                                                    token,
+                                                                    reg.interest,
+                                                                );
                                                         }
                                                     }
                                                 }
                                             }
-                                            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                                            Err(ref e)
+                                                if e.kind() == std::io::ErrorKind::WouldBlock =>
+                                            {
                                                 // Would block
                                             }
                                             Err(_) => {
@@ -1886,14 +2132,15 @@ fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result
                                 }
                             }
                         }
-                        
+
                         // For listeners, also call the callback after accepting
                         if reg.is_listener && reg.read_callback != 0 {
-                            let callback: extern "C" fn(*mut u8) = unsafe { std::mem::transmute(reg.read_callback) };
+                            let callback: extern "C" fn(*mut u8) =
+                                unsafe { std::mem::transmute(reg.read_callback) };
                             let state_ptr = std::ptr::null_mut::<u8>();
                             callback(state_ptr);
                         }
-                        
+
                         if let Some(waker) = reg.waker.take() {
                             if !reg.is_listener {
                                 waker.wake();
@@ -1901,13 +2148,13 @@ fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result
                         }
                     }
                 }
-                
+
                 // gVisor: also check all registered streams for readability directly
                 self.check_streams_for_read();
-                
+
                 // gVisor: also check all registered streams for writability directly
                 self.check_streams_for_write();
-                
+
                 Ok(count)
             }
             Err(e) => {
@@ -1919,29 +2166,50 @@ fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result
 
     fn check_streams_for_read(&mut self) {
         // Collect stream tokens first to avoid borrow issues
-        let stream_tokens: Vec<Token> = self.registrations
+        let stream_tokens: Vec<Token> = self
+            .registrations
             .iter()
-            .filter(|(_, reg)| !reg.is_listener && reg.read_buf_ptr != 0 && reg.read_buf_len > 0 && !reg.read_completed)
+            .filter(|(_, reg)| {
+                !reg.is_listener
+                    && reg.read_buf_ptr != 0
+                    && reg.read_buf_len > 0
+                    && !reg.read_completed
+            })
             .map(|(token, _)| *token)
             .collect();
-        
+
         for token in stream_tokens {
             if let Some(reg) = self.registrations.get_mut(&token) {
-                if !reg.is_listener && reg.read_buf_ptr != 0 && reg.read_buf_len > 0 && !reg.read_completed {
+                if !reg.is_listener
+                    && reg.read_buf_ptr != 0
+                    && reg.read_buf_len > 0
+                    && !reg.read_completed
+                {
                     // Use non-blocking read via mio source
                     if let Some(MioSource::Stream(ref mut source)) = reg.source {
-                        let buf_slice = unsafe { std::slice::from_raw_parts_mut(reg.read_buf_ptr as *mut u8, reg.read_buf_len) };
+                        let buf_slice = unsafe {
+                            std::slice::from_raw_parts_mut(
+                                reg.read_buf_ptr as *mut u8,
+                                reg.read_buf_len,
+                            )
+                        };
                         match source.read(buf_slice) {
                             Ok(n) => {
                                 if n > 0 {
                                     reg.bytes_read = n;
                                     reg.read_completed = true;
-                                    eprintln!("check_streams: read {} bytes into user buffer for fd={}", n, reg.fd);
+                                    eprintln!(
+                                        "check_streams: read {} bytes into user buffer for fd={}",
+                                        n, reg.fd
+                                    );
                                 } else {
                                     // Connection closed (EOF)
                                     reg.bytes_read = 0;
                                     reg.read_completed = true;
-                                    eprintln!("check_streams: fd={} connection closed (read 0 bytes)", reg.fd);
+                                    eprintln!(
+                                        "check_streams: fd={} connection closed (read 0 bytes)",
+                                        reg.fd
+                                    );
                                 }
                             }
                             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -1962,8 +2230,13 @@ fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result
                             let stream_arc = stream_arc.clone();
                             drop(table);
                             let mut stream = stream_arc.lock().unwrap();
-                            let _ = stream.set_nonblocking(false);  // Blocking read fallback
-                            let buf_slice = unsafe { std::slice::from_raw_parts_mut(reg.read_buf_ptr as *mut u8, reg.read_buf_len) };
+                            let _ = stream.set_nonblocking(false); // Blocking read fallback
+                            let buf_slice = unsafe {
+                                std::slice::from_raw_parts_mut(
+                                    reg.read_buf_ptr as *mut u8,
+                                    reg.read_buf_len,
+                                )
+                            };
                             match stream.read(buf_slice) {
                                 Ok(n) => {
                                     let _ = stream.set_nonblocking(true);
@@ -1990,18 +2263,33 @@ fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result
 
     fn check_streams_for_write(&mut self) {
         // Collect stream tokens first to avoid borrow issues
-        let stream_tokens: Vec<Token> = self.registrations
+        let stream_tokens: Vec<Token> = self
+            .registrations
             .iter()
-            .filter(|(_, reg)| !reg.is_listener && reg.write_buf_ptr != 0 && reg.write_buf_len > 0 && !reg.write_completed)
+            .filter(|(_, reg)| {
+                !reg.is_listener
+                    && reg.write_buf_ptr != 0
+                    && reg.write_buf_len > 0
+                    && !reg.write_completed
+            })
             .map(|(token, _)| *token)
             .collect();
-        
+
         for token in stream_tokens {
             if let Some(reg) = self.registrations.get_mut(&token) {
-                if !reg.is_listener && reg.write_buf_ptr != 0 && reg.write_buf_len > 0 && !reg.write_completed {
+                if !reg.is_listener
+                    && reg.write_buf_ptr != 0
+                    && reg.write_buf_len > 0
+                    && !reg.write_completed
+                {
                     // Use non-blocking write via mio source
                     if let Some(MioSource::Stream(ref mut source)) = reg.source {
-                        let buf_slice = unsafe { std::slice::from_raw_parts(reg.write_buf_ptr as *const u8, reg.write_buf_len) };
+                        let buf_slice = unsafe {
+                            std::slice::from_raw_parts(
+                                reg.write_buf_ptr as *const u8,
+                                reg.write_buf_len,
+                            )
+                        };
                         match source.write(buf_slice) {
                             Ok(n) => {
                                 if n > 0 {
@@ -2016,8 +2304,13 @@ fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result
                                         reg.write_completed = false;
                                         // Re-register interest to include WRITABLE
                                         reg.interest = Interest::READABLE | Interest::WRITABLE;
-                                        if let Some(MioSource::Stream(ref mut source)) = reg.source {
-                                            let _ = self.poll.registry().reregister(source, token, reg.interest);
+                                        if let Some(MioSource::Stream(ref mut source)) = reg.source
+                                        {
+                                            let _ = self.poll.registry().reregister(
+                                                source,
+                                                token,
+                                                reg.interest,
+                                            );
                                         }
                                     }
                                 }
@@ -2036,8 +2329,13 @@ fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result
                             let stream_arc = stream_arc.clone();
                             drop(table);
                             let mut stream = stream_arc.lock().unwrap();
-                            let _ = stream.set_nonblocking(false);  // Blocking write fallback
-                            let buf_slice = unsafe { std::slice::from_raw_parts(reg.write_buf_ptr as *const u8, reg.write_buf_len) };
+                            let _ = stream.set_nonblocking(false); // Blocking write fallback
+                            let buf_slice = unsafe {
+                                std::slice::from_raw_parts(
+                                    reg.write_buf_ptr as *const u8,
+                                    reg.write_buf_len,
+                                )
+                            };
                             match stream.write(buf_slice) {
                                 Ok(n) => {
                                     let _ = stream.set_nonblocking(true);
@@ -2059,21 +2357,21 @@ fn poll_once(&mut self, timeout: Option<std::time::Duration>) -> std::io::Result
 }
 
 fn async_poll() -> &'static Mutex<AsyncPoll> {
-    ASYNC_POLL.get_or_init(|| {
-        Mutex::new(AsyncPoll::new().expect("Failed to create async poll"))
-    })
+    ASYNC_POLL.get_or_init(|| Mutex::new(AsyncPoll::new().expect("Failed to create async poll")))
 }
 
 /// Register a listener for async accept
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_poll_add_listener(listener_fd: u64, out_ptr: *mut u64, callback: *const u8) -> u64 {
+pub extern "C" fn naso_poll_add_listener(
+    listener_fd: u64,
+    out_ptr: *mut u64,
+    callback: *const u8,
+) -> u64 {
     ensure_default_async_backend();
     let mut poll = async_poll().lock().unwrap();
     match poll.register_listener(listener_fd, out_ptr, callback as usize) {
         Ok(token) => token.0 as u64,
-        Err(e) => {
-            0
-        },
+        Err(e) => 0,
     }
 }
 
@@ -2105,7 +2403,7 @@ pub extern "C" fn naso_poll_wait(token_ptr: *mut u64, max_events: usize, timeout
     } else {
         Some(std::time::Duration::from_millis(timeout_ms as u64))
     };
-    
+
     match poll.poll_once(timeout) {
         Ok(count) => {
             // Copy ready tokens to output
@@ -2113,9 +2411,12 @@ pub extern "C" fn naso_poll_wait(token_ptr: *mut u64, max_events: usize, timeout
             if !token_ptr.is_null() && ready_count > 0 {
                 let mut idx = 0;
                 for event in &poll.events {
-                    if idx >= ready_count { break; }
+                    if idx >= ready_count {
+                        break;
+                    }
                     if event.is_readable() || event.is_writable() {
-                        let out_slice = unsafe { std::slice::from_raw_parts_mut(token_ptr, max_events) };
+                        let out_slice =
+                            unsafe { std::slice::from_raw_parts_mut(token_ptr, max_events) };
                         out_slice[idx] = event.token().0 as u64;
                         idx += 1;
                     }
@@ -2147,19 +2448,19 @@ pub extern "C" fn naso_tcp_accept_callback_trampoline(state_ptr: *mut u8) {
     // 2. Update the suspended async task's captured_vars
     // 3. Resume the async task by scheduling it on the work-stealing queue
     // 4. The async task would then continue execution from its suspend point
-    
+
     // The trampoline bridge allows:
     // C callback (from FFI) -> Naso async/await state management -> Work-stealing execution
-    
+
     // For now, just a placeholder - in real implementation would
     // integrate with the async runtime's task management system
-    
+
     unsafe {
         // Store the state for the runtime to process later
         // In real code, state_ptr would be used to update captured variables
         // in the suspended async task
         // This bridges the gap between C async FFI calls and Naso async/await
-        
+
         // Compiler needs to emit code like:
         // - Extract captured_vars from state_ptr
         // - Update async state machine with captured_vars
@@ -2190,8 +2491,12 @@ pub extern "C" fn naso_write_callback_trampoline(state_ptr: *mut u8) {
 
 /// Async connect
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_tcp_connect_async(addr_ptr: *const u8, addr_len: usize,
-                                         callback: *const u8, callback_len: usize) -> u64 {
+pub extern "C" fn naso_tcp_connect_async(
+    addr_ptr: *const u8,
+    addr_len: usize,
+    callback: *const u8,
+    callback_len: usize,
+) -> u64 {
     ensure_default_async_backend();
     if addr_ptr.is_null() || callback.is_null() {
         return 0;
@@ -2201,10 +2506,18 @@ pub extern "C" fn naso_tcp_connect_async(addr_ptr: *const u8, addr_len: usize,
 
 /// Async accept
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_tcp_accept_async(listener_fd: u64, out_ptr: *mut u64, out_len: usize,
-                                        callback: *const u8, callback_len: usize) -> u64 {
+pub extern "C" fn naso_tcp_accept_async(
+    listener_fd: u64,
+    out_ptr: *mut u64,
+    out_len: usize,
+    callback: *const u8,
+    callback_len: usize,
+) -> u64 {
     ensure_default_async_backend();
-    eprintln!("naso_tcp_accept_async: listener_fd={}, out_ptr={:?}, callback={:?}", listener_fd, out_ptr, callback);
+    eprintln!(
+        "naso_tcp_accept_async: listener_fd={}, out_ptr={:?}, callback={:?}",
+        listener_fd, out_ptr, callback
+    );
     if out_ptr.is_null() {
         return 0;
     }
@@ -2218,13 +2531,18 @@ pub extern "C" fn naso_tcp_accept_async(listener_fd: u64, out_ptr: *mut u64, out
 
 /// Async read - registers for READABLE, returns 1 (pending). Actual read happens in naso_yield/poll_once.
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_read_async(fd: u64, buf_ptr: *mut u8, buf_len: usize,
-                                  callback: *const u8, callback_len: usize) -> u64 {
+pub extern "C" fn naso_read_async(
+    fd: u64,
+    buf_ptr: *mut u8,
+    buf_len: usize,
+    callback: *const u8,
+    callback_len: usize,
+) -> u64 {
     ensure_default_async_backend();
     if buf_ptr.is_null() || buf_len == 0 {
         return 0;
     }
-    
+
     // Verify stream exists
     let mut table = fd_table().lock().unwrap();
     if !table.streams.contains_key(&fd) {
@@ -2232,25 +2550,37 @@ pub extern "C" fn naso_read_async(fd: u64, buf_ptr: *mut u8, buf_len: usize,
         return 0;
     }
     drop(table);
-    
+
     // Register with async poll for READABLE
     let mut poll = async_poll().lock().unwrap();
     let mut out_token = 0u64;
-    poll.register_stream_with_buffer(fd, Interest::READABLE, buf_ptr as usize, buf_len, callback as usize, &mut out_token);
-    
+    poll.register_stream_with_buffer(
+        fd,
+        Interest::READABLE,
+        buf_ptr as usize,
+        buf_len,
+        callback as usize,
+        &mut out_token,
+    );
+
     // Return 1 = pending (async operation started)
     1
 }
 
 /// Async write - registers for WRITABLE, returns 1 (pending). Actual write happens in naso_yield/poll_once.
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_write_async(fd: u64, buf_ptr: *const u8, buf_len: usize,
-                                    callback: *const u8, callback_len: usize) -> u64 {
+pub extern "C" fn naso_write_async(
+    fd: u64,
+    buf_ptr: *const u8,
+    buf_len: usize,
+    callback: *const u8,
+    callback_len: usize,
+) -> u64 {
     ensure_default_async_backend();
     if buf_ptr.is_null() || buf_len == 0 {
         return 0;
     }
-    
+
     // Verify stream exists
     let mut table = fd_table().lock().unwrap();
     if !table.streams.contains_key(&fd) {
@@ -2258,12 +2588,19 @@ pub extern "C" fn naso_write_async(fd: u64, buf_ptr: *const u8, buf_len: usize,
         return 0;
     }
     drop(table);
-    
+
     // Register with async poll for WRITABLE
     let mut poll = async_poll().lock().unwrap();
     let mut out_token = 0u64;
-    poll.register_stream_with_buffer(fd, Interest::WRITABLE, buf_ptr as usize, buf_len, callback as usize, &mut out_token);
-    
+    poll.register_stream_with_buffer(
+        fd,
+        Interest::WRITABLE,
+        buf_ptr as usize,
+        buf_len,
+        callback as usize,
+        &mut out_token,
+    );
+
     // Return 1 = pending (async operation started)
     1
 }
@@ -2337,8 +2674,11 @@ pub extern "C" fn naso_check_accept_completion(fd: u64) -> u64 {
 
 /// Async timer sleep
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_timer_sleep_async(duration_ms: u64,
-                                          callback: *const u8, callback_len: usize) -> u64 {
+pub extern "C" fn naso_timer_sleep_async(
+    duration_ms: u64,
+    callback: *const u8,
+    callback_len: usize,
+) -> u64 {
     ensure_default_async_backend();
     if callback.is_null() {
         return 0;
@@ -2366,7 +2706,7 @@ impl Default for PoolConfig {
         Self {
             min_connections: 2,
             max_connections: 100,
-            idle_timeout_ms: 30000, // 30 seconds
+            idle_timeout_ms: 30000,   // 30 seconds
             connect_timeout_ms: 5000, // 5 seconds
         }
     }
@@ -2417,7 +2757,7 @@ pub extern "C" fn naso_pool_create(config_ptr: *const PoolConfig) -> *mut Connec
     } else {
         unsafe { std::ptr::read(config_ptr) }
     };
-    
+
     let pool = ConnectionPool::new(config);
     let pool_id = {
         let mut pools = connection_pools().lock().unwrap();
@@ -2425,7 +2765,7 @@ pub extern "C" fn naso_pool_create(config_ptr: *const PoolConfig) -> *mut Connec
         pools.insert(id, pool);
         id
     };
-    
+
     let handle = Box::into_raw(Box::new(ConnectionPoolHandle {
         inner: pool_id as *mut std::ffi::c_void,
     }));
@@ -2434,24 +2774,28 @@ pub extern "C" fn naso_pool_create(config_ptr: *const PoolConfig) -> *mut Connec
 
 /// Get a connection from the pool (creates new if needed)
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_pool_get_connection(pool: *mut ConnectionPoolHandle, addr_ptr: *const u8, addr_len: usize) -> u64 {
+pub extern "C" fn naso_pool_get_connection(
+    pool: *mut ConnectionPoolHandle,
+    addr_ptr: *const u8,
+    addr_len: usize,
+) -> u64 {
     if pool.is_null() || addr_ptr.is_null() || addr_len == 0 {
         return 0;
     }
-    
+
     let addr_bytes = unsafe { std::slice::from_raw_parts(addr_ptr, addr_len) };
     let addr_str = match std::str::from_utf8(addr_bytes) {
         Ok(s) => s.to_string(),
         Err(_) => return 0,
     };
-    
+
     let pool_id = unsafe { (*pool).inner as u64 };
-    
+
     let mut pools = connection_pools().lock().unwrap();
     let Some(pool) = pools.get_mut(&pool_id) else {
         return 0;
     };
-    
+
     // Try to reuse an available connection
     if let Some(idx) = pool.available.iter().position(|c| c.addr == addr_str) {
         let conn = pool.available.remove(idx);
@@ -2460,7 +2804,7 @@ pub extern "C" fn naso_pool_get_connection(pool: *mut ConnectionPoolHandle, addr
         pool.in_use.insert(conn_id, conn);
         return conn_id;
     }
-    
+
     // Create new connection if under max
     if pool.in_use.len() + pool.available.len() < pool.config.max_connections {
         match TcpListener::bind(&addr_str) {
@@ -2470,13 +2814,13 @@ pub extern "C" fn naso_pool_get_connection(pool: *mut ConnectionPoolHandle, addr
                     Ok(stream) => {
                         let mut fd_table = fd_table().lock().unwrap();
                         let fd = fd_table.insert_stream(stream);
-                        
+
                         let conn = PooledConnection {
                             fd,
                             addr: addr_str,
                             last_used: std::time::Instant::now(),
                         };
-                        
+
                         let conn_id = pool.next_id;
                         pool.next_id += 1;
                         pool.in_use.insert(conn_id, conn);
@@ -2488,24 +2832,27 @@ pub extern "C" fn naso_pool_get_connection(pool: *mut ConnectionPoolHandle, addr
             Err(_) => return 0,
         }
     }
-    
+
     0 // Pool exhausted
 }
 
 /// Return a connection to the pool
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_pool_return_connection(pool: *mut ConnectionPoolHandle, conn_id: u64) -> u64 {
+pub extern "C" fn naso_pool_return_connection(
+    pool: *mut ConnectionPoolHandle,
+    conn_id: u64,
+) -> u64 {
     if pool.is_null() {
         return 0;
     }
-    
+
     let pool_id = unsafe { (*pool).inner as u64 };
-    
+
     let mut pools = connection_pools().lock().unwrap();
     let Some(pool) = pools.get_mut(&pool_id) else {
         return 0;
     };
-    
+
     if let Some(conn) = pool.in_use.remove(&conn_id) {
         pool.available.push(PooledConnection {
             fd: conn.fd,
@@ -2524,11 +2871,11 @@ pub extern "C" fn naso_pool_close(pool: *mut ConnectionPoolHandle) {
     if pool.is_null() {
         return;
     }
-    
+
     let pool_id = unsafe { (*pool).inner as u64 };
     let mut pools = connection_pools().lock().unwrap();
     pools.remove(&pool_id);
-    
+
     let _ = unsafe { Box::from_raw(pool) };
 }
 
@@ -2542,25 +2889,28 @@ pub struct PoolStats {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_pool_get_stats(pool: *mut ConnectionPoolHandle, stats_ptr: *mut PoolStats) -> u64 {
+pub extern "C" fn naso_pool_get_stats(
+    pool: *mut ConnectionPoolHandle,
+    stats_ptr: *mut PoolStats,
+) -> u64 {
     if pool.is_null() || stats_ptr.is_null() {
         return 0;
     }
-    
+
     let pool_id = unsafe { (*pool).inner as u64 };
-    
+
     let pools = connection_pools().lock().unwrap();
     let Some(pool) = pools.get(&pool_id) else {
         return 0;
     };
-    
+
     let stats = PoolStats {
         total_connections: pool.available.len() + pool.in_use.len(),
         available_connections: pool.available.len(),
         in_use_connections: pool.in_use.len(),
         max_connections: pool.config.max_connections,
     };
-    
+
     unsafe {
         std::ptr::write(stats_ptr, stats);
     }
@@ -2569,7 +2919,12 @@ pub extern "C" fn naso_pool_get_stats(pool: *mut ConnectionPoolHandle, stats_ptr
 
 /// Simplified pool create for Naso example (scalar args)
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_pool_create_simple(min_connections: u64, max_connections: u64, idle_timeout_ms: u64, connect_timeout_ms: u64) -> u64 {
+pub extern "C" fn naso_pool_create_simple(
+    min_connections: u64,
+    max_connections: u64,
+    idle_timeout_ms: u64,
+    connect_timeout_ms: u64,
+) -> u64 {
     let config = PoolConfig {
         min_connections: min_connections as usize,
         max_connections: max_connections as usize,
@@ -2582,13 +2937,20 @@ pub extern "C" fn naso_pool_create_simple(min_connections: u64, max_connections:
 
 /// Simplified pool get connection for Naso example
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_pool_get_connection_simple(pool: *mut ConnectionPoolHandle, addr_ptr: *const u8, addr_len: usize) -> u64 {
+pub extern "C" fn naso_pool_get_connection_simple(
+    pool: *mut ConnectionPoolHandle,
+    addr_ptr: *const u8,
+    addr_len: usize,
+) -> u64 {
     naso_pool_get_connection(pool, addr_ptr, addr_len)
 }
 
 /// Simplified pool return connection for Naso example
 #[unsafe(no_mangle)]
-pub extern "C" fn naso_pool_return_connection_simple(pool: *mut ConnectionPoolHandle, conn_id: u64) -> u64 {
+pub extern "C" fn naso_pool_return_connection_simple(
+    pool: *mut ConnectionPoolHandle,
+    conn_id: u64,
+) -> u64 {
     naso_pool_return_connection(pool, conn_id)
 }
 
@@ -2602,9 +2964,9 @@ pub extern "C" fn naso_pool_close_simple(pool: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ptr;
-    use std::net::TcpStream;
     use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::ptr;
 
     #[test]
     fn test_tcp_bind_null_addr() {
@@ -2734,10 +3096,7 @@ mod naso_async_runtime_ffi {
     /// Returns 1 if submitted (pending), 0 on failure.
     /// The new connection fd can be retrieved via naso_get_accept_fd().
     #[unsafe(no_mangle)]
-    pub extern "C" fn naso_accept_async_new(
-        listener_fd: u64,
-        user_data: u64,
-    ) -> u64 {
+    pub extern "C" fn naso_accept_async_new(listener_fd: u64, user_data: u64) -> u64 {
         naso_accept_async_v2(listener_fd, user_data)
     }
 
@@ -2745,10 +3104,7 @@ mod naso_async_runtime_ffi {
     ///
     /// Returns 1 if submitted (pending), 0 on failure.
     #[unsafe(no_mangle)]
-    pub extern "C" fn naso_close_async_new(
-        fd: u64,
-        user_data: u64,
-    ) -> u64 {
+    pub extern "C" fn naso_close_async_new(fd: u64, user_data: u64) -> u64 {
         naso_close_async_v2(fd, user_data)
     }
 
@@ -2802,46 +3158,61 @@ mod naso_async_runtime_ffi {
     }
 
     /// Accept one connection on a listener fd using the fd_table's TcpListener.
-/// Returns the new stream fd, or 0 on failure/error.
-/// This uses the fd_table's TcpListener for reliable accept (works on gVisor).
-#[unsafe(no_mangle)]
-pub extern "C" fn naso_tcp_accept_fd(listener_fd: u64) -> u64 {
-    eprintln!("[NASO_FFI] naso_tcp_accept_fd called for listener_fd={}", listener_fd);
-    let mut table = fd_table().lock().unwrap();
-    eprintln!("[NASO_FFI] naso_tcp_accept_fd: table.listeners.keys() = {:?}", table.listeners.keys().collect::<Vec<_>>());
-    let Some(listener) = table.listeners.get(&listener_fd) else {
-        eprintln!("[NASO_FFI] naso_tcp_accept_fd: Listener {} not found in table", listener_fd);
-        return 0;
-    };
-    eprintln!("[NASO_FFI] naso_tcp_accept_fd: found listener, cloning");
-    let listener_clone = match listener.try_clone() {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("[NASO_FFI] naso_tcp_accept_fd: failed to clone listener: {:?}", e);
+    /// Returns the new stream fd, or 0 on failure/error.
+    /// This uses the fd_table's TcpListener for reliable accept (works on gVisor).
+    #[unsafe(no_mangle)]
+    pub extern "C" fn naso_tcp_accept_fd(listener_fd: u64) -> u64 {
+        eprintln!(
+            "[NASO_FFI] naso_tcp_accept_fd called for listener_fd={}",
+            listener_fd
+        );
+        let mut table = fd_table().lock().unwrap();
+        eprintln!(
+            "[NASO_FFI] naso_tcp_accept_fd: table.listeners.keys() = {:?}",
+            table.listeners.keys().collect::<Vec<_>>()
+        );
+        let Some(listener) = table.listeners.get(&listener_fd) else {
+            eprintln!(
+                "[NASO_FFI] naso_tcp_accept_fd: Listener {} not found in table",
+                listener_fd
+            );
             return 0;
-        }
-    };
-    drop(table);
-    eprintln!("[NASO_FFI] naso_tcp_accept_fd: calling accept() on clone");
-    
-    match listener_clone.accept() {
-        Ok((stream, _addr)) => {
-            eprintln!("[NASO_FFI] naso_tcp_accept_fd: accept() succeeded");
-            // Set stream to blocking mode for synchronous use
-            let _ = stream.set_nonblocking(false);
-            let mut table = fd_table().lock().unwrap();
-            let stream_fd = table.insert_stream(stream);
-            eprintln!("[NASO_FFI] naso_tcp_accept_fd: accepted stream_fd={} on listener_fd={}", stream_fd, listener_fd);
-            stream_fd
-        }
-        Err(e) => {
-            eprintln!("[NASO_FFI] naso_tcp_accept_fd: accept error: {:?}", e);
-            0
+        };
+        eprintln!("[NASO_FFI] naso_tcp_accept_fd: found listener, cloning");
+        let listener_clone = match listener.try_clone() {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!(
+                    "[NASO_FFI] naso_tcp_accept_fd: failed to clone listener: {:?}",
+                    e
+                );
+                return 0;
+            }
+        };
+        drop(table);
+        eprintln!("[NASO_FFI] naso_tcp_accept_fd: calling accept() on clone");
+
+        match listener_clone.accept() {
+            Ok((stream, _addr)) => {
+                eprintln!("[NASO_FFI] naso_tcp_accept_fd: accept() succeeded");
+                // Set stream to blocking mode for synchronous use
+                let _ = stream.set_nonblocking(false);
+                let mut table = fd_table().lock().unwrap();
+                let stream_fd = table.insert_stream(stream);
+                eprintln!(
+                    "[NASO_FFI] naso_tcp_accept_fd: accepted stream_fd={} on listener_fd={}",
+                    stream_fd, listener_fd
+                );
+                stream_fd
+            }
+            Err(e) => {
+                eprintln!("[NASO_FFI] naso_tcp_accept_fd: accept error: {:?}", e);
+                0
+            }
         }
     }
-}
 
-/// Start a dedicated accept thread for a listener (gVisor-compatible)
+    /// Start a dedicated accept thread for a listener (gVisor-compatible)
     ///
     /// This bypasses gVisor's epoll listener bug by using blocking accept in a separate thread.
     /// Returns 1 on success, 0 on failure.

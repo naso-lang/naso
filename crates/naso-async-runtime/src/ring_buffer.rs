@@ -3,10 +3,10 @@
 //! Uses atomic head/tail indices for zero-contention operation.
 //! Cache-line aligned to prevent false sharing.
 
-use std::alloc::{alloc, Layout};
+use std::alloc::{Layout, alloc};
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Cache line size for alignment (typical x86_64)
 const CACHE_LINE_SIZE: usize = 64;
@@ -90,7 +90,10 @@ impl<T> RingBuffer<T> {
 
         // Write item
         unsafe {
-            self.buffer.as_ptr().add((tail & self.mask) as usize).write(item);
+            self.buffer
+                .as_ptr()
+                .add((tail & self.mask) as usize)
+                .write(item);
         }
 
         // Publish the new tail with SeqCst for stronger ordering
@@ -111,12 +114,12 @@ impl<T> RingBuffer<T> {
         }
 
         // Read item
-        let item = unsafe {
-            self.buffer.as_ptr().add((head & self.mask) as usize).read()
-        };
+        let item = unsafe { self.buffer.as_ptr().add((head & self.mask) as usize).read() };
 
         // Publish the new head with SeqCst for stronger ordering
-        self.head.get().store(head.wrapping_add(1), Ordering::SeqCst);
+        self.head
+            .get()
+            .store(head.wrapping_add(1), Ordering::SeqCst);
         Some(item)
     }
 

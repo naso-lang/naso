@@ -33,8 +33,8 @@ pub struct GccBackend {
 impl GccBackend {
     /// Create a new GCC backend for the given target
     pub fn new(target: TargetTriple) -> Result<Self, GccBackendError> {
-        let context = gcc::Context::new()
-            .map_err(|e| GccBackendError::ContextCreation(e.to_string()))?;
+        let context =
+            gcc::Context::new().map_err(|e| GccBackendError::ContextCreation(e.to_string()))?;
 
         Ok(Self {
             context: Some(context),
@@ -48,7 +48,9 @@ impl GccBackend {
         module: &IrModule,
         output_path: &Path,
     ) -> Result<CodegenResult, GccBackendError> {
-        let ctx = self.context.as_mut()
+        let ctx = self
+            .context
+            .as_mut()
             .ok_or_else(|| GccBackendError::ContextCreation("Context not initialized".into()))?;
 
         // Set output options
@@ -78,22 +80,21 @@ impl GccBackend {
     ) -> Result<(), GccBackendError> {
         // Create GCC function type
         let return_type = self.translate_type(&func.return_type)?;
-        let param_types: Result<Vec<_>, _> = func.params.iter()
+        let param_types: Result<Vec<_>, _> = func
+            .params
+            .iter()
             .map(|p| self.translate_type(&p.ty))
             .collect();
         let param_types = param_types?;
 
-        let fn_type = ctx.new_function_type(
-            gcc::FunctionKind::Function,
-            return_type,
-            &param_types,
-        ).map_err(|e| GccBackendError::FunctionCompilation(e.to_string()))?;
+        let fn_type = ctx
+            .new_function_type(gcc::FunctionKind::Function, return_type, &param_types)
+            .map_err(|e| GccBackendError::FunctionCompilation(e.to_string()))?;
 
         // Create function
-        let gcc_fn = ctx.new_function(
-            &func.name,
-            fn_type,
-        ).map_err(|e| GccBackendError::FunctionCompilation(e.to_string()))?;
+        let gcc_fn = ctx
+            .new_function(&func.name, fn_type)
+            .map_err(|e| GccBackendError::FunctionCompilation(e.to_string()))?;
 
         // Build function body
         let block = gcc_fn.new_block("entry");
@@ -120,7 +121,9 @@ impl GccBackend {
     }
 
     fn translate_type(&self, ty: &naso_compiler::ir::Type) -> Result<gcc::Type, GccBackendError> {
-        let ctx = self.context.as_ref()
+        let ctx = self
+            .context
+            .as_ref()
             .ok_or_else(|| GccBackendError::ContextCreation("Context not initialized".into()))?;
 
         match ty {
@@ -131,7 +134,10 @@ impl GccBackend {
                 32 => Ok(ctx.int_type(32)),
                 64 => Ok(ctx.int_type(64)),
                 128 => Ok(ctx.int_type(128)),
-                _ => Err(GccBackendError::TypeTranslation(format!("Unsupported int size: {}", bits))),
+                _ => Err(GccBackendError::TypeTranslation(format!(
+                    "Unsupported int size: {}",
+                    bits
+                ))),
             },
             naso_compiler::ir::Type::UInt(bits) => match bits {
                 8 => Ok(ctx.unsigned_type(8)),
@@ -139,12 +145,18 @@ impl GccBackend {
                 32 => Ok(ctx.unsigned_type(32)),
                 64 => Ok(ctx.unsigned_type(64)),
                 128 => Ok(ctx.unsigned_type(128)),
-                _ => Err(GccBackendError::TypeTranslation(format!("Unsupported uint size: {}", bits))),
+                _ => Err(GccBackendError::TypeTranslation(format!(
+                    "Unsupported uint size: {}",
+                    bits
+                ))),
             },
             naso_compiler::ir::Type::Float(bits) => match bits {
                 32 => Ok(ctx.float_type()),
                 64 => Ok(ctx.double_type()),
-                _ => Err(GccBackendError::TypeTranslation(format!("Unsupported float size: {}", bits))),
+                _ => Err(GccBackendError::TypeTranslation(format!(
+                    "Unsupported float size: {}",
+                    bits
+                ))),
             },
             naso_compiler::ir::Type::Pointer(inner) => {
                 let inner_type = self.translate_type(inner)?;
@@ -155,16 +167,14 @@ impl GccBackend {
                 Ok(ctx.array_type(inner_type, *len as i64))
             }
             naso_compiler::ir::Type::Struct(fields) => {
-                let field_types: Result<Vec<_>, _> = fields.iter()
-                    .map(|f| self.translate_type(&f.ty))
-                    .collect();
+                let field_types: Result<Vec<_>, _> =
+                    fields.iter().map(|f| self.translate_type(&f.ty)).collect();
                 let field_types = field_types?;
                 Ok(ctx.struct_type(None, &field_types))
             }
             naso_compiler::ir::Type::Function(params, ret) => {
-                let param_types: Result<Vec<_>, _> = params.iter()
-                    .map(|p| self.translate_type(p))
-                    .collect();
+                let param_types: Result<Vec<_>, _> =
+                    params.iter().map(|p| self.translate_type(p)).collect();
                 let ret_type = self.translate_type(ret)?;
                 Ok(ctx.function_type(ret_type, &param_types))
             }
@@ -172,7 +182,10 @@ impl GccBackend {
                 // Quantum types map to opaque pointers in GCC
                 Ok(ctx.pointer_type(ctx.void_type()))
             }
-            _ => Err(GccBackendError::TypeTranslation(format!("Unsupported type: {:?}", ty))),
+            _ => Err(GccBackendError::TypeTranslation(format!(
+                "Unsupported type: {:?}",
+                ty
+            ))),
         }
     }
 
@@ -195,7 +208,8 @@ impl GccBackend {
             }
             Call { func, args, dest } => {
                 // Function call compilation
-                let arg_vals: Result<Vec<_>, _> = args.iter()
+                let arg_vals: Result<Vec<_>, _> = args
+                    .iter()
                     .map(|a| self.compile_value(builder, a, params))
                     .collect();
                 let arg_vals = arg_vals?;
@@ -242,7 +256,11 @@ impl GccBackend {
             Branch { target } => {
                 builder.goto(target);
             }
-            CondBranch { cond, then_bb, else_bb } => {
+            CondBranch {
+                cond,
+                then_bb,
+                else_bb,
+            } => {
                 let c = self.compile_value(builder, cond, params)?;
                 builder.cond_br(c, then_bb, else_bb);
             }
@@ -251,18 +269,29 @@ impl GccBackend {
                 let alloca = builder.alloca(gcc_ty);
                 // Store to dest
             }
-            QuantumOp { op, qubits, params: qparams, dest } => {
+            QuantumOp {
+                op,
+                qubits,
+                params: qparams,
+                dest,
+            } => {
                 // Quantum operations - delegate to runtime
                 self.compile_quantum_op(builder, fn_ctx, op, qubits, qparams, dest)?;
             }
-            EffectOp { effect, operation, args, dest } => {
+            EffectOp {
+                effect,
+                operation,
+                args,
+                dest,
+            } => {
                 // Effect operations - delegate to runtime
                 self.compile_effect_op(builder, fn_ctx, effect, operation, args, dest)?;
             }
             _ => {
-                return Err(GccBackendError::UnsupportedFeature(
-                    format!("Instruction not yet implemented: {:?}", instr)
-                ));
+                return Err(GccBackendError::UnsupportedFeature(format!(
+                    "Instruction not yet implemented: {:?}",
+                    instr
+                )));
             }
         }
 
@@ -282,11 +311,15 @@ impl GccBackend {
             Param(idx) => Ok(params[*idx].clone()),
             Local(name) => {
                 // Would need local variable lookup
-                Err(GccBackendError::UnsupportedFeature("Local variable lookup".into()))
+                Err(GccBackendError::UnsupportedFeature(
+                    "Local variable lookup".into(),
+                ))
             }
             Global(name) => {
                 // Global variable
-                Err(GccBackendError::UnsupportedFeature("Global variable".into()))
+                Err(GccBackendError::UnsupportedFeature(
+                    "Global variable".into(),
+                ))
             }
         }
     }
@@ -296,7 +329,9 @@ impl GccBackend {
         builder: &mut gcc::Builder,
         c: &naso_compiler::ir::Constant,
     ) -> Result<gcc::Value, GccBackendError> {
-        let ctx = self.context.as_ref()
+        let ctx = self
+            .context
+            .as_ref()
             .ok_or_else(|| GccBackendError::ContextCreation("Context not initialized".into()))?;
 
         use naso_compiler::ir::Constant::*;
@@ -310,7 +345,12 @@ impl GccBackend {
                     32 => ctx.int_type(32),
                     64 => ctx.int_type(64),
                     128 => ctx.int_type(128),
-                    _ => return Err(GccBackendError::TypeTranslation(format!("Unsupported int size: {}", bits))),
+                    _ => {
+                        return Err(GccBackendError::TypeTranslation(format!(
+                            "Unsupported int size: {}",
+                            bits
+                        )));
+                    }
                 };
                 Ok(builder.constant(ty, *i as i64))
             }
@@ -321,7 +361,12 @@ impl GccBackend {
                     32 => ctx.unsigned_type(32),
                     64 => ctx.unsigned_type(64),
                     128 => ctx.unsigned_type(128),
-                    _ => return Err(GccBackendError::TypeTranslation(format!("Unsupported uint size: {}", bits))),
+                    _ => {
+                        return Err(GccBackendError::TypeTranslation(format!(
+                            "Unsupported uint size: {}",
+                            bits
+                        )));
+                    }
                 };
                 Ok(builder.constant(ty, *u as u64))
             }
@@ -329,7 +374,12 @@ impl GccBackend {
                 let ty = match bits {
                     32 => ctx.float_type(),
                     64 => ctx.double_type(),
-                    _ => return Err(GccBackendError::TypeTranslation(format!("Unsupported float size: {}", bits))),
+                    _ => {
+                        return Err(GccBackendError::TypeTranslation(format!(
+                            "Unsupported float size: {}",
+                            bits
+                        )));
+                    }
                 };
                 Ok(builder.constant(ty, *f as f64))
             }
@@ -349,7 +399,9 @@ impl GccBackend {
     ) -> Result<(), GccBackendError> {
         // Quantum operations are lowered to runtime calls
         // This would call into naso-quantum-runtime
-        Err(GccBackendError::UnsupportedFeature("Quantum ops need runtime integration".into()))
+        Err(GccBackendError::UnsupportedFeature(
+            "Quantum ops need runtime integration".into(),
+        ))
     }
 
     fn compile_effect_op(
@@ -362,7 +414,9 @@ impl GccBackend {
         _dest: &Option<naso_compiler::ir::Value>,
     ) -> Result<(), GccBackendError> {
         // Effect operations are lowered to runtime calls
-        Err(GccBackendError::UnsupportedFeature("Effect ops need runtime integration".into()))
+        Err(GccBackendError::UnsupportedFeature(
+            "Effect ops need runtime integration".into(),
+        ))
     }
 }
 
@@ -386,7 +440,10 @@ impl CodegenBackend for GccBackend {
 
     fn supports_target(&self, target: TargetTriple) -> bool {
         // GCC supports most targets
-        matches!(target.arch.as_str(), "x86_64" | "aarch64" | "riscv64" | "arm")
+        matches!(
+            target.arch.as_str(),
+            "x86_64" | "aarch64" | "riscv64" | "arm"
+        )
     }
 }
 
@@ -398,7 +455,10 @@ pub struct GccStaticBackend {
 
 impl GccStaticBackend {
     pub fn new(target: TargetTriple, optimization_level: u8) -> Self {
-        Self { target, optimization_level }
+        Self {
+            target,
+            optimization_level,
+        }
     }
 
     /// Compile IR to object file using GCC as a static compiler
@@ -418,18 +478,22 @@ impl GccStaticBackend {
         cmd.args([
             "-c",
             c_file.to_str().unwrap(),
-            "-o", output.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
             &format!("-O{}", self.optimization_level),
             "-std=c11",
             "-Wall",
             "-Wextra",
         ]);
 
-        let status = cmd.status()
+        let status = cmd
+            .status()
             .map_err(|e| GccBackendError::ModuleEmission(format!("Failed to run gcc: {}", e)))?;
 
         if !status.success() {
-            return Err(GccBackendError::ModuleEmission("GCC compilation failed".into()));
+            return Err(GccBackendError::ModuleEmission(
+                "GCC compilation failed".into(),
+            ));
         }
 
         Ok(CodegenResult {
@@ -484,14 +548,19 @@ impl GccStaticBackend {
         Ok(code)
     }
 
-    fn generate_c_function(&self, func: &naso_compiler::ir::Function) -> Result<String, GccBackendError> {
+    fn generate_c_function(
+        &self,
+        func: &naso_compiler::ir::Function,
+    ) -> Result<String, GccBackendError> {
         let mut code = String::new();
 
         // Return type
         let ret_type = self.ir_type_to_c(&func.return_type)?;
 
         // Parameters
-        let params: Result<Vec<String>, _> = func.params.iter()
+        let params: Result<Vec<String>, _> = func
+            .params
+            .iter()
             .map(|p| Ok(format!("{} {}", self.ir_type_to_c(&p.ty)?, p.name)))
             .collect();
         let params = params?.join(", ");
@@ -530,13 +599,21 @@ impl GccStaticBackend {
             Pointer(inner) => format!("{}*", self.ir_type_to_c(inner)?),
             Array(inner, len) => format!("{}[{}]", self.ir_type_to_c(inner)?, len),
             Struct(_) => "struct { ... }".into(), // Would need named structs
-            Function(_, _) => "void*".into(), // Function pointers
+            Function(_, _) => "void*".into(),     // Function pointers
             Quantum(_, _) => "Qubit*".into(),
-            _ => return Err(GccBackendError::TypeTranslation(format!("Unsupported type for C: {:?}", ty))),
+            _ => {
+                return Err(GccBackendError::TypeTranslation(format!(
+                    "Unsupported type for C: {:?}",
+                    ty
+                )));
+            }
         })
     }
 
-    fn generate_c_instruction(&self, instr: &naso_compiler::ir::Instruction) -> Result<String, GccBackendError> {
+    fn generate_c_instruction(
+        &self,
+        instr: &naso_compiler::ir::Instruction,
+    ) -> Result<String, GccBackendError> {
         use naso_compiler::ir::Instruction::*;
 
         Ok(match instr {
@@ -577,7 +654,11 @@ impl GccStaticBackend {
                 format!("    *{} = {};\n", d, s)
             }
             Branch { target } => format!("    goto {};\n", target),
-            CondBranch { cond, then_bb, else_bb } => {
+            CondBranch {
+                cond,
+                then_bb,
+                else_bb,
+            } => {
                 let c = self.value_to_c(cond)?;
                 format!("    if ({}) goto {}; else goto {};\n", c, then_bb, else_bb)
             }
@@ -586,9 +667,7 @@ impl GccStaticBackend {
                 format!("    // alloc {}\n", d)
             }
             Call { func, args, dest } => {
-                let args_c: Result<Vec<_>, _> = args.iter()
-                    .map(|a| self.value_to_c(a))
-                    .collect();
+                let args_c: Result<Vec<_>, _> = args.iter().map(|a| self.value_to_c(a)).collect();
                 let args_str = args_c?.join(", ");
                 if let Some(dest) = dest {
                     let d = self.value_to_c(dest)?;
@@ -598,9 +677,8 @@ impl GccStaticBackend {
                 }
             }
             QuantumOp { op, qubits, .. } => {
-                let qubit_args: Result<Vec<_>, _> = qubits.iter()
-                    .map(|q| self.value_to_c(q))
-                    .collect();
+                let qubit_args: Result<Vec<_>, _> =
+                    qubits.iter().map(|q| self.value_to_c(q)).collect();
                 let qubit_str = qubit_args?.join(", ");
                 let runtime_fn = match op {
                     naso_compiler::ir::QuantumOp::Alloc => "naso_qubit_alloc",
@@ -612,12 +690,18 @@ impl GccStaticBackend {
                 };
                 format!("    {}({});\n", runtime_fn, qubit_str)
             }
-            EffectOp { effect, operation, args, .. } => {
-                let args_c: Result<Vec<_>, _> = args.iter()
-                    .map(|a| self.value_to_c(a))
-                    .collect();
+            EffectOp {
+                effect,
+                operation,
+                args,
+                ..
+            } => {
+                let args_c: Result<Vec<_>, _> = args.iter().map(|a| self.value_to_c(a)).collect();
                 let args_str = args_c?.join(", ");
-                format!("    naso_effect_perform(\"{}.{}\", (void*[]){{{}}});\n", effect, operation, args_str)
+                format!(
+                    "    naso_effect_perform(\"{}.{}\", (void*[]){{{}}});\n",
+                    effect, operation, args_str
+                )
             }
             _ => format!("    // TODO: {:?}\n", instr),
         })

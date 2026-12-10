@@ -1,7 +1,10 @@
 //! Metrics for Naso Cloud Runtime
 
 use super::{CloudError, Result};
-use prometheus::{Counter, CounterVec, Gauge, GaugeVec, Histogram, HistogramOpts, HistogramVec, Opts, Registry, Encoder, TextEncoder};
+use prometheus::{
+    Counter, CounterVec, Encoder, Gauge, GaugeVec, Histogram, HistogramOpts, HistogramVec, Opts,
+    Registry, TextEncoder,
+};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,15 +28,23 @@ impl MetricsRegistry {
         })
     }
 
-    pub fn counter(&mut self, name: &str, help: &str, labels: &[(&str, &str)]) -> Result<CounterVec> {
+    pub fn counter(
+        &mut self,
+        name: &str,
+        help: &str,
+        labels: &[(&str, &str)],
+    ) -> Result<CounterVec> {
         let label_names: Vec<&str> = labels.iter().map(|(k, _)| *k).collect();
-        let const_labels: HashMap<String, String> = labels.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        
-        let opts = Opts::new(name, help)
-            .const_labels(const_labels);
+        let const_labels: HashMap<String, String> = labels
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+
+        let opts = Opts::new(name, help).const_labels(const_labels);
         let counter = CounterVec::new(opts, &label_names)
             .map_err(|e| CloudError::SerializationError(e.to_string()))?;
-        self.registry.register(Box::new(counter.clone()))
+        self.registry
+            .register(Box::new(counter.clone()))
             .map_err(|e| CloudError::SerializationError(e.to_string()))?;
         self.counters.insert(name.into(), counter.clone());
         Ok(counter)
@@ -41,28 +52,41 @@ impl MetricsRegistry {
 
     pub fn gauge(&mut self, name: &str, help: &str, labels: &[(&str, &str)]) -> Result<GaugeVec> {
         let label_names: Vec<&str> = labels.iter().map(|(k, _)| *k).collect();
-        let const_labels: HashMap<String, String> = labels.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        
-        let opts = Opts::new(name, help)
-            .const_labels(const_labels);
+        let const_labels: HashMap<String, String> = labels
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+
+        let opts = Opts::new(name, help).const_labels(const_labels);
         let gauge = GaugeVec::new(opts, &label_names)
             .map_err(|e| CloudError::SerializationError(e.to_string()))?;
-        self.registry.register(Box::new(gauge.clone()))
+        self.registry
+            .register(Box::new(gauge.clone()))
             .map_err(|e| CloudError::SerializationError(e.to_string()))?;
         self.gauges.insert(name.into(), gauge.clone());
         Ok(gauge)
     }
 
-    pub fn histogram(&mut self, name: &str, help: &str, labels: &[(&str, &str)], buckets: &[f64]) -> Result<HistogramVec> {
+    pub fn histogram(
+        &mut self,
+        name: &str,
+        help: &str,
+        labels: &[(&str, &str)],
+        buckets: &[f64],
+    ) -> Result<HistogramVec> {
         let label_names: Vec<&str> = labels.iter().map(|(k, _)| *k).collect();
-        let const_labels: HashMap<String, String> = labels.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        
+        let const_labels: HashMap<String, String> = labels
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+
         let opts = HistogramOpts::new(name, help)
             .buckets(buckets.to_vec())
             .const_labels(const_labels);
         let histogram = HistogramVec::new(opts, &label_names)
             .map_err(|e| CloudError::SerializationError(e.to_string()))?;
-        self.registry.register(Box::new(histogram.clone()))
+        self.registry
+            .register(Box::new(histogram.clone()))
             .map_err(|e| CloudError::SerializationError(e.to_string()))?;
         self.histograms.insert(name.into(), histogram.clone());
         Ok(histogram)
@@ -72,7 +96,8 @@ impl MetricsRegistry {
         let metric_families = self.registry.gather();
         let encoder = TextEncoder::new();
         let mut buffer = Vec::new();
-        encoder.encode(&metric_families, &mut buffer)
+        encoder
+            .encode(&metric_families, &mut buffer)
             .map_err(|e| CloudError::SerializationError(e.to_string()))?;
         String::from_utf8(buffer).map_err(|e| CloudError::SerializationError(e.to_string()))
     }
@@ -107,7 +132,9 @@ impl RedMetrics {
             &format!("{}_request_duration_seconds", subsystem),
             "Request duration in seconds",
             &[("method", ""), ("endpoint", "")],
-            &[0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0],
+            &[
+                0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
+            ],
         )?;
 
         let errors_total = registry.counter(
@@ -124,12 +151,22 @@ impl RedMetrics {
     }
 
     pub fn record_request(&self, method: &str, endpoint: &str, status: u16, duration_secs: f64) {
-        self.requests_total.with_label_values(&[method, endpoint, &status.to_string()]).inc();
-        self.requests_duration.with_label_values(&[method, endpoint]).observe(duration_secs);
+        self.requests_total
+            .with_label_values(&[method, endpoint, &status.to_string()])
+            .inc();
+        self.requests_duration
+            .with_label_values(&[method, endpoint])
+            .observe(duration_secs);
 
         if status >= 400 {
-            let error_type = if status >= 500 { "server_error" } else { "client_error" };
-            self.errors_total.with_label_values(&[method, endpoint, error_type]).inc();
+            let error_type = if status >= 500 {
+                "server_error"
+            } else {
+                "client_error"
+            };
+            self.errors_total
+                .with_label_values(&[method, endpoint, error_type])
+                .inc();
         }
     }
 }
@@ -194,7 +231,8 @@ impl HttpMetrics {
     }
 
     pub fn record(&self, method: &str, path: &str, status: u16, duration: Duration) {
-        self.red.record_request(method, path, status, duration.as_secs_f64());
+        self.red
+            .record_request(method, path, status, duration.as_secs_f64());
     }
 }
 
@@ -211,13 +249,17 @@ pub struct RuntimeMetrics {
 
 impl RuntimeMetrics {
     pub fn new(registry: &mut MetricsRegistry) -> Result<Self> {
-        let tasks_spawned = registry.counter("naso_tasks_spawned_total", "Total tasks spawned", &[])?;
-        let tasks_completed = registry.counter("naso_tasks_completed_total", "Total tasks completed", &[])?;
-        let tasks_failed = registry.counter("naso_tasks_failed_total", "Total tasks failed", &[])?;
+        let tasks_spawned =
+            registry.counter("naso_tasks_spawned_total", "Total tasks spawned", &[])?;
+        let tasks_completed =
+            registry.counter("naso_tasks_completed_total", "Total tasks completed", &[])?;
+        let tasks_failed =
+            registry.counter("naso_tasks_failed_total", "Total tasks failed", &[])?;
         let worker_count = registry.gauge("naso_worker_count", "Number of worker threads", &[])?;
         let queue_depth = registry.gauge("naso_queue_depth", "Task queue depth", &[])?;
         let cpu_usage = registry.gauge("naso_cpu_usage_percent", "CPU usage percent", &[])?;
-        let memory_usage = registry.gauge("naso_memory_usage_bytes", "Memory usage in bytes", &[])?;
+        let memory_usage =
+            registry.gauge("naso_memory_usage_bytes", "Memory usage in bytes", &[])?;
 
         Ok(RuntimeMetrics {
             tasks_spawned,

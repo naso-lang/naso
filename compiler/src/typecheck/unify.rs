@@ -105,17 +105,33 @@ pub fn unify_kinds(
         (TypeKind::Int, TypeKind::UInt) => Ok(TypeKind::UInt),
         (TypeKind::UInt, TypeKind::Int) => Ok(TypeKind::UInt),
 
-                // Array -> Pointer coercion (for buffer passing to C/FFI)
-                (TypeKind::Array(_, _), TypeKind::Pointer(_)) => Ok(TypeKind::Pointer(Box::new(Type::new(TypeKind::UInt, Quantity::Many, Span::default())))),
-                (TypeKind::Pointer(_), TypeKind::Array(_, _)) => Ok(TypeKind::Pointer(Box::new(Type::new(TypeKind::UInt, Quantity::Many, Span::default())))),
+        // Array -> Pointer coercion (for buffer passing to C/FFI)
+        (TypeKind::Array(_, _), TypeKind::Pointer(_)) => Ok(TypeKind::Pointer(Box::new(
+            Type::new(TypeKind::UInt, Quantity::Many, Span::default()),
+        ))),
+        (TypeKind::Pointer(_), TypeKind::Array(_, _)) => Ok(TypeKind::Pointer(Box::new(
+            Type::new(TypeKind::UInt, Quantity::Many, Span::default()),
+        ))),
 
-                // String -> Pointer coercion (for C string literals)
-                (TypeKind::String, TypeKind::Pointer(_)) => Ok(TypeKind::Pointer(Box::new(Type::new(TypeKind::UInt, Quantity::Many, Span::default())))),
-                (TypeKind::Pointer(_), TypeKind::String) => Ok(TypeKind::Pointer(Box::new(Type::new(TypeKind::UInt, Quantity::Many, Span::default())))),
+        // String -> Pointer coercion (for C string literals)
+        (TypeKind::String, TypeKind::Pointer(_)) => Ok(TypeKind::Pointer(Box::new(Type::new(
+            TypeKind::UInt,
+            Quantity::Many,
+            Span::default(),
+        )))),
+        (TypeKind::Pointer(_), TypeKind::String) => Ok(TypeKind::Pointer(Box::new(Type::new(
+            TypeKind::UInt,
+            Quantity::Many,
+            Span::default(),
+        )))),
 
-                // Function -> Pointer coercion (for FFI callbacks)
-                (TypeKind::Function(_, _), TypeKind::Pointer(_)) => Ok(TypeKind::Pointer(Box::new(Type::new(TypeKind::UInt, Quantity::Many, Span::default())))),
-                (TypeKind::Pointer(_), TypeKind::Function(_, _)) => Ok(TypeKind::Pointer(Box::new(Type::new(TypeKind::UInt, Quantity::Many, Span::default())))),
+        // Function -> Pointer coercion (for FFI callbacks)
+        (TypeKind::Function(_, _), TypeKind::Pointer(_)) => Ok(TypeKind::Pointer(Box::new(
+            Type::new(TypeKind::UInt, Quantity::Many, Span::default()),
+        ))),
+        (TypeKind::Pointer(_), TypeKind::Function(_, _)) => Ok(TypeKind::Pointer(Box::new(
+            Type::new(TypeKind::UInt, Quantity::Many, Span::default()),
+        ))),
         (TypeKind::Named(name1, args1), TypeKind::Named(name2, args2)) => {
             if name1.name != name2.name {
                 return Err(TypeError::TypeMismatch {
@@ -228,8 +244,16 @@ pub fn unify_kinds(
                         Some(s1.clone())
                     } else {
                         return Err(TypeError::TypeMismatch {
-                            expected: Type::new(TypeKind::Array(elem1.clone(), size1.clone()), Quantity::Many, Span::default()),
-                            found: Type::new(TypeKind::Array(elem2.clone(), size2.clone()), Quantity::Many, Span::default()),
+                            expected: Type::new(
+                                TypeKind::Array(elem1.clone(), size1.clone()),
+                                Quantity::Many,
+                                Span::default(),
+                            ),
+                            found: Type::new(
+                                TypeKind::Array(elem2.clone(), size2.clone()),
+                                Quantity::Many,
+                                Span::default(),
+                            ),
                             span: Span::default(),
                         });
                     }

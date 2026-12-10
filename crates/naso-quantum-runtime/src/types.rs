@@ -6,8 +6,8 @@ use crate::circuit::QuantumCircuit;
 use crate::execution::{ExecutionConfig, ExecutionResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use uuid::Uuid;
 use std::time::{SystemTime, UNIX_EPOCH};
+use uuid::Uuid;
 
 /// A quantum job to be executed
 #[derive(Debug, Clone, Serialize, Deserialize)]

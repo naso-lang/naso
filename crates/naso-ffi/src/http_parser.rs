@@ -5,10 +5,10 @@
 // with C-compatible FFI interface for Naso.
 // ============================================================================
 
-use std::ptr;
-use std::time::{Instant, Duration};
 use std::collections::HashMap;
+use std::ptr;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 // Connection state for Keep-Alive support
 #[derive(Debug, Clone)]
@@ -37,18 +37,18 @@ impl ConnectionState {
             is_active: true,
         }
     }
-    
+
     fn update_activity(&mut self) {
         self.last_activity = Instant::now();
         if !self.is_active {
             self.is_active = true;
         }
     }
-    
+
     fn is_timed_out(&self) -> bool {
         self.last_activity.elapsed() > self.keep_alive_timeout
     }
-    
+
     fn can_accept_request(&mut self) -> bool {
         if !self.is_active {
             return false;
@@ -58,7 +58,7 @@ impl ConnectionState {
         }
         true
     }
-    
+
     fn increment_requests(&mut self) -> bool {
         if self.request_count >= self.max_requests {
             return false;
@@ -68,7 +68,7 @@ impl ConnectionState {
         self.update_activity();
         true
     }
-    
+
     fn decrement_requests(&mut self) {
         if self.current_requests > 0 {
             self.current_requests -= 1;
@@ -91,16 +91,16 @@ impl ConnectionManager {
         Self {
             connections: HashMap::new(),
             default_timeout_ms: 30000, // 30 seconds default
-            default_max_requests: 100,  // 100 requests per connection
+            default_max_requests: 100, // 100 requests per connection
         }
     }
-    
+
     fn get_or_create_connection(&mut self, fd: u64) -> &mut ConnectionState {
         self.connections.entry(fd).or_insert_with(|| {
             ConnectionState::new(self.default_timeout_ms, self.default_max_requests)
         })
     }
-    
+
     fn cleanup_timed_out_connections(&mut self) {
         let mut timed_out_fds: Vec<u64> = Vec::new();
         for (fd, state) in &self.connections {
@@ -108,14 +108,14 @@ impl ConnectionManager {
                 timed_out_fds.push(*fd);
             }
         }
-        
+
         for fd in timed_out_fds {
             if let Some(_) = self.connections.remove(&fd) {
                 eprintln!("Cleaned up timed out connection fd={}", fd);
             }
         }
     }
-    
+
     fn add_pipelined_request(&mut self, fd: u64, request_data: Vec<u8>) {
         if let Some(state) = self.connections.get_mut(&fd) {
             if state.can_accept_request() {
@@ -124,7 +124,7 @@ impl ConnectionManager {
             }
         }
     }
-    
+
     fn get_pipelined_request(&mut self, fd: u64) -> Option<Vec<u8>> {
         if let Some(state) = self.connections.get_mut(&fd) {
             state.decrement_requests();
@@ -147,21 +147,21 @@ fn parse_connection_header(request_data: &[u8]) -> (bool, u64, u64) {
     let mut has_keep_alive = false;
     let mut timeout_ms = 30000; // default 30 seconds
     let mut max_requests = 100; // default 100 requests
-    
+
     let request_str = match std::str::from_utf8(request_data) {
         Ok(s) => s,
         Err(_) => return (has_keep_alive, timeout_ms, max_requests),
     };
-    
+
     let lines: Vec<&str> = request_str.lines().collect();
     for line in lines {
         let line = line.trim();
         if line.is_empty() {
             continue;
         }
-        
+
         let line_lower = line.to_lowercase();
-        
+
         // Check for Connection header
         if line_lower.starts_with("connection: ") {
             let connection_value = line[12..].trim();
@@ -169,7 +169,7 @@ fn parse_connection_header(request_data: &[u8]) -> (bool, u64, u64) {
                 has_keep_alive = true;
             }
         }
-        
+
         // Check for Keep-Alive header
         if line_lower.starts_with("keep-alive: ") {
             let ka_value = line[12..].trim();
@@ -187,7 +187,7 @@ fn parse_connection_header(request_data: &[u8]) -> (bool, u64, u64) {
             }
         }
     }
-    
+
     (has_keep_alive, timeout_ms, max_requests)
 }
 
@@ -276,7 +276,10 @@ pub extern "C" fn naso_parse_http_request(
     let mut total_headers_len = 0;
     while line_end + 1 < len {
         if buf_slice[line_end] == b'\r' && buf_slice[line_end + 1] == b'\n' {
-            if line_end + 2 < len && buf_slice[line_end + 2] == b'\r' && buf_slice[line_end + 3] == b'\n' {
+            if line_end + 2 < len
+                && buf_slice[line_end + 2] == b'\r'
+                && buf_slice[line_end + 3] == b'\n'
+            {
                 // Found double CRLF - end of headers
                 break;
             }
@@ -296,7 +299,11 @@ pub extern "C" fn naso_parse_http_request(
     }
 
     unsafe {
-        ptr::copy_nonoverlapping(buf_slice.as_ptr().add(headers_start), out_headers, headers_len);
+        ptr::copy_nonoverlapping(
+            buf_slice.as_ptr().add(headers_start),
+            out_headers,
+            headers_len,
+        );
         out_headers.add(headers_len).write(0);
     }
 
@@ -334,16 +341,16 @@ pub extern "C" fn naso_get_connection_stats(
 ) -> u64 {
     let mut manager = connection_manager().lock().unwrap();
     let state_opt = manager.connections.get(&stream_fd);
-    
+
     if out_requests.is_null() || out_idle_ms.is_null() {
         return 0;
     }
-    
+
     match state_opt {
         Some(state) => {
             let now = Instant::now();
             let idle_ms = state.last_activity.elapsed().as_millis() as u64;
-            
+
             unsafe {
                 *out_requests = state.request_count;
                 *out_idle_ms = idle_ms;
@@ -364,11 +371,11 @@ pub extern "C" fn naso_add_pipelined_request(
     request_len: usize,
 ) -> u64 {
     let mut manager = connection_manager().lock().unwrap();
-    
+
     if request_ptr.is_null() || request_len == 0 {
         return 0;
     }
-    
+
     let request_data = unsafe { std::slice::from_raw_parts(request_ptr, request_len).to_vec() };
     manager.add_pipelined_request(stream_fd, request_data);
     1
@@ -384,11 +391,11 @@ pub extern "C" fn naso_process_pipelined_request(
     out_request_len: usize,
 ) -> u64 {
     let mut manager = connection_manager().lock().unwrap();
-    
+
     if out_request_ptr.is_null() {
         return 0;
     }
-    
+
     let request_opt = manager.get_pipelined_request(stream_fd);
     match request_opt {
         Some(request_data) => {
@@ -435,12 +442,12 @@ pub extern "C" fn naso_build_response_enhanced(
     if out_ptr.is_null() {
         return 0;
     }
-    
+
     // Parse connection header for Keep-Alive configuration
     let mut has_keep_alive = enable_keep_alive != 0;
     let mut timeout_ms = 30000; // default 30 seconds
     let mut max_requests = 100; // default 100 requests
-    
+
     if !headers_ptr.is_null() && headers_len > 0 {
         let headers_data = unsafe { std::slice::from_raw_parts(headers_ptr, headers_len as usize) };
         let (parsed_keep_alive, parsed_timeout, parsed_max) = parse_connection_header(headers_data);
@@ -448,7 +455,7 @@ pub extern "C" fn naso_build_response_enhanced(
         timeout_ms = parsed_timeout;
         max_requests = parsed_max;
     }
-    
+
     // Update connection state if Keep-Alive is enabled
     if has_keep_alive && enable_keep_alive != 0 {
         let mut manager = connection_manager().lock().unwrap();
@@ -456,20 +463,27 @@ pub extern "C" fn naso_build_response_enhanced(
         conn_state.keep_alive_timeout = Duration::from_millis(timeout_ms);
         conn_state.max_requests = max_requests;
     }
-    
+
     // Simple routing based on path (same as original)
     let mut status = "200 OK";
     let mut content: *const u8 = "Hello World".as_ptr();
     let mut content_len = 11usize;
-    
+
     if method_ptr.is_null() || path_ptr.is_null() {
         status = "400 Bad Request";
         content = "Invalid Request".as_ptr();
         content_len = 17;
     } else {
-        let method_str = unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(method_ptr, method_len as usize)) };
-        let path_str = unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(path_ptr, path_len as usize)) };
-        
+        let method_str = unsafe {
+            std::str::from_utf8_unchecked(std::slice::from_raw_parts(
+                method_ptr,
+                method_len as usize,
+            ))
+        };
+        let path_str = unsafe {
+            std::str::from_utf8_unchecked(std::slice::from_raw_parts(path_ptr, path_len as usize))
+        };
+
         if path_str.starts_with("/echo") && body_len > 0 {
             // Echo request body
             content = body_ptr;
@@ -482,44 +496,47 @@ pub extern "C" fn naso_build_response_enhanced(
             // For /info, we'd need a temp buffer - skip for now, use default
         }
     }
-    
+
     // Build full response into output buffer
     let status_line = format!("HTTP/1.1 {}\r\n", status);
-    
+
     let keep_alive_header = if has_keep_alive {
-        format!("Connection: keep-alive\r\nKeep-Alive: timeout={}, max={}\r\n", 
-                timeout_ms / 1000, max_requests)
+        format!(
+            "Connection: keep-alive\r\nKeep-Alive: timeout={}, max={}\r\n",
+            timeout_ms / 1000,
+            max_requests
+        )
     } else {
         String::from("Connection: close\r\n")
     };
-    
+
     let headers = format!(
         "Content-Type: text/plain\r\nContent-Length: {}\r\n{}",
         content_len, keep_alive_header
     );
-    
+
     let total_len = status_line.len() + headers.len() + content_len;
-    
+
     if total_len > out_len as usize {
         return 0;
     }
-    
+
     let mut offset = 0;
     unsafe {
         // Copy status line
         ptr::copy_nonoverlapping(status_line.as_ptr(), out_ptr.add(offset), status_line.len());
         offset += status_line.len();
-        
+
         // Copy headers
         ptr::copy_nonoverlapping(headers.as_ptr(), out_ptr.add(offset), headers.len());
         offset += headers.len();
-        
+
         // Copy content
         if content_len > 0 {
             ptr::copy_nonoverlapping(content, out_ptr.add(offset), content_len);
             offset += content_len;
         }
     }
-    
+
     total_len as u64
 }

@@ -7,9 +7,9 @@
 //! to provide Pluto-like automatic optimization capabilities.
 
 use crate::codegen::error::{CodegenError, CodegenResult};
-use crate::ir::schedule_tree::{ScheduleNode, ScheduleTree};
-use crate::ir::affine_domain::{AffineDomain, AffineConstraint};
+use crate::ir::affine_domain::{AffineConstraint, AffineDomain};
 use crate::ir::affine_map::{AffineMap, Matrix};
+use crate::ir::schedule_tree::{ScheduleNode, ScheduleTree};
 use std::collections::HashMap;
 
 /// Configuration for polyhedral auto-scheduling
@@ -105,7 +105,9 @@ impl IslContext {
     /// Create an ISL set from an affine domain
     fn set_from_domain(&self, domain: &AffineDomain) -> CodegenResult<IslSet> {
         // Convert affine domain constraints to ISL set
-        Ok(IslSet { constraints: domain.constraints.clone() })
+        Ok(IslSet {
+            constraints: domain.constraints.clone(),
+        })
     }
 
     /// Create an ISL map from an affine map
@@ -130,7 +132,12 @@ impl IslContext {
         let identity_domain = AffineDomain::universe(1, 0);
         let identity_matrix = Matrix::identity(1);
         let identity_map = AffineMap::total(identity_domain, identity_matrix);
-        Ok(domains.iter().map(|_| IslMap { map: identity_map.clone() }).collect())
+        Ok(domains
+            .iter()
+            .map(|_| IslMap {
+                map: identity_map.clone(),
+            })
+            .collect())
     }
 }
 
@@ -180,9 +187,10 @@ impl PolyhedralAutoScheduler {
 
     /// Run the full auto-scheduling pipeline
     pub fn auto_schedule(&mut self) -> CodegenResult<ScheduleTree> {
-        let tree = self.schedule_tree.take().ok_or_else(|| {
-            CodegenError::InternalError("No schedule tree set".to_string())
-        })?;
+        let tree = self
+            .schedule_tree
+            .take()
+            .ok_or_else(|| CodegenError::InternalError("No schedule tree set".to_string()))?;
 
         // Extract domains and dependences from schedule tree
         let domains = self.extract_domains(&tree)?;
@@ -190,17 +198,24 @@ impl PolyhedralAutoScheduler {
 
         // Compute optimized schedule using Pluto algorithm
         let isl_ctx = self.isl_ctx.as_ref().unwrap();
-        let isl_domains: Vec<_> = domains.iter().map(|d| isl_ctx.set_from_domain(d)).collect::<Result<_, _>>()?;
-        let isl_dependences: Vec<_> = self.dependence_info.iter().map(|d| {
-            let dim = d.distance.len();
-            let domain = AffineDomain::universe(dim, 0);
-            let mut matrix = Matrix::identity(dim);
-            for (i, &dist) in d.distance.iter().enumerate() {
-                matrix.set_const(i, dist);
-            }
-            let map = AffineMap::total(domain, matrix);
-            isl_ctx.map_from_affine(&map)
-        }).collect::<Result<_, _>>()?;
+        let isl_domains: Vec<_> = domains
+            .iter()
+            .map(|d| isl_ctx.set_from_domain(d))
+            .collect::<Result<_, _>>()?;
+        let isl_dependences: Vec<_> = self
+            .dependence_info
+            .iter()
+            .map(|d| {
+                let dim = d.distance.len();
+                let domain = AffineDomain::universe(dim, 0);
+                let mut matrix = Matrix::identity(dim);
+                for (i, &dist) in d.distance.iter().enumerate() {
+                    matrix.set_const(i, dist);
+                }
+                let map = AffineMap::total(domain, matrix);
+                isl_ctx.map_from_affine(&map)
+            })
+            .collect::<Result<_, _>>()?;
 
         let schedules = isl_ctx.compute_schedule(&isl_domains, &isl_dependences)?;
 

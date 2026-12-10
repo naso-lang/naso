@@ -10,8 +10,8 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, OnceLock, Condvar};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::task::{Context, Poll};
 use std::thread::{self, JoinHandle as StdJoinHandle, ThreadId};
 use std::time::Duration;
@@ -19,12 +19,14 @@ use std::time::Duration;
 use crossbeam::channel::{self, Receiver};
 use parking_lot::Mutex as ParkingMutex;
 
-use crate::chase_lev::{ChaseLevDeque, ShardedGlobalQueue};
-use crate::task::{Task, TaskId, JoinHandle, NJoinHandle, spawn_blocking as task_spawn_blocking, NFuture};
-use crate::timer::{TimerWheel, sleep_ms, start_timer_tick};
-use crate::io_driver::{IoDriver, IoDriverHandle};
 use crate::blocking::BlockingPool;
-use crate::metrics::{RuntimeMetrics, WorkerMetrics, WorkerMetricsSnapshot, MetricsCollector};
+use crate::chase_lev::{ChaseLevDeque, ShardedGlobalQueue};
+use crate::io_driver::{IoDriver, IoDriverHandle};
+use crate::metrics::{MetricsCollector, RuntimeMetrics, WorkerMetrics, WorkerMetricsSnapshot};
+use crate::task::{
+    JoinHandle, NFuture, NJoinHandle, Task, TaskId, spawn_blocking as task_spawn_blocking,
+};
+use crate::timer::{TimerWheel, sleep_ms, start_timer_tick};
 use crate::waker::TaskWaker;
 
 /// Runtime configuration
@@ -131,7 +133,9 @@ impl Runtime {
             timer_wheel: Arc::new(TimerWheel::new()),
             timer_tick_handle: ParkingMutex::new(None),
             metrics: Arc::new(MetricsCollector::new()),
-            worker_metrics: (0..worker_count).map(|i| Arc::new(WorkerMetrics::new(i))).collect(),
+            worker_metrics: (0..worker_count)
+                .map(|i| Arc::new(WorkerMetrics::new(i)))
+                .collect(),
             next_shard: AtomicUsize::new(0),
         });
 
@@ -208,7 +212,8 @@ impl Runtime {
             }
 
             // Try local queue first
-            let task = local_queue.pop_bottom()
+            let task = local_queue
+                .pop_bottom()
                 .or_else(|| {
                     // Try stealing from global queue
                     let mut global = inner.global_queue.lock().unwrap();
@@ -251,7 +256,9 @@ impl Runtime {
             }
 
             // Update local queue depth metric
-            metrics.local_queue_depth.store(local_queue.len() as u64, Ordering::Relaxed);
+            metrics
+                .local_queue_depth
+                .store(local_queue.len() as u64, Ordering::Relaxed);
         }
     }
 
@@ -299,7 +306,10 @@ impl Runtime {
 
     /// Get worker metrics
     pub fn worker_metrics(&self, worker_id: usize) -> Option<WorkerMetricsSnapshot> {
-        self.inner.worker_metrics.get(worker_id).map(|m| m.snapshot())
+        self.inner
+            .worker_metrics
+            .get(worker_id)
+            .map(|m| m.snapshot())
     }
 
     /// Get number of workers
@@ -337,7 +347,9 @@ pub struct RuntimeHandle {
 
 impl RuntimeHandle {
     pub fn new(runtime: Runtime) -> Self {
-        Self { inner: runtime.inner }
+        Self {
+            inner: runtime.inner,
+        }
     }
 
     pub fn spawn<F>(&self, future: F) -> JoinHandle
@@ -376,7 +388,10 @@ impl RuntimeHandle {
     }
 
     pub fn worker_metrics(&self, worker_id: usize) -> Option<WorkerMetricsSnapshot> {
-        self.inner.worker_metrics.get(worker_id).map(|m| m.snapshot())
+        self.inner
+            .worker_metrics
+            .get(worker_id)
+            .map(|m| m.snapshot())
     }
 
     pub fn worker_count(&self) -> usize {
@@ -421,8 +436,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     #[test]

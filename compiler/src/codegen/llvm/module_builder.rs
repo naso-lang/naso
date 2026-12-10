@@ -13,13 +13,13 @@ use crate::codegen::llvm::type_lowering::LlvmTypeLowering;
 use crate::codegen::llvm::value_builder::LlvmValueBuilder;
 use crate::ir::pir_types::{ParamKind, PirModule};
 use crate::ir::schedule_tree::StmtId;
+use inkwell::AddressSpace;
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder as LlvmBuilder;
 use inkwell::module::Module as LlvmModule;
 use inkwell::passes::PassManager;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{AnyValue, BasicMetadataValueEnum, FunctionValue, PointerValue};
-use inkwell::AddressSpace;
 use std::collections::HashMap;
 
 // LLVM Module Builder for constructing LLVM IR from PIR
@@ -358,15 +358,30 @@ pub fn function_return_type<'ctx>(
         FnReturn::Scalar(ElemType::Bool) => type_lowering.int_type(IntWidth::I1).into(),
         FnReturn::Tensor { elem: _, shape: _ } => {
             // Tensor: returned as pointer + length (handled via sret or tuple)
-            type_lowering.ptr_type(type_lowering.int_type(IntWidth::I8).into(), AddressSpace::default()).into()
+            type_lowering
+                .ptr_type(
+                    type_lowering.int_type(IntWidth::I8).into(),
+                    AddressSpace::default(),
+                )
+                .into()
         }
         FnReturn::Struct => {
             // Struct: returned by value as aggregate
-            type_lowering.ptr_type(type_lowering.int_type(IntWidth::I8).into(), AddressSpace::default()).into()
+            type_lowering
+                .ptr_type(
+                    type_lowering.int_type(IntWidth::I8).into(),
+                    AddressSpace::default(),
+                )
+                .into()
         }
         FnReturn::Array { elem: _, size: _ } => {
             // Array: returned by value as aggregate
-            type_lowering.ptr_type(type_lowering.int_type(IntWidth::I8).into(), AddressSpace::default()).into()
+            type_lowering
+                .ptr_type(
+                    type_lowering.int_type(IntWidth::I8).into(),
+                    AddressSpace::default(),
+                )
+                .into()
         }
         FnReturn::Unsupported(ty) => {
             return Err(CodegenError::UnsupportedFeature(format!(
@@ -563,14 +578,14 @@ impl<'ctx> LLVMModuleBuilder<'ctx> {
             .as_mut()
             .expect("value_builder not initialized")
     }
-    
+
     // Get the value builder, taking it out (for lowering that needs full ownership)
     pub fn take_value_builder(&mut self) -> LlvmValueBuilder<'ctx> {
         self.value_builder
             .take()
             .expect("value_builder not initialized")
     }
-    
+
     // Put the value builder back
     pub fn put_value_builder(&mut self, vb: LlvmValueBuilder<'ctx>) {
         self.value_builder = Some(vb);
@@ -1034,17 +1049,39 @@ impl<'ctx> LLVMModuleBuilder<'ctx> {
                 let ty_str = &p.ty;
                 // Parse the type string to get the correct LLVM type
                 // For scalar types (UInt, Int), we need Quantity::One to get i64, not a pointer
-                let scalar_qty = if ty_str.contains("usize") || ty_str.contains("isize") || ty_str.contains("u64") || ty_str.contains("i64") || ty_str.contains("u32") || ty_str.contains("i32") || ty_str.contains("UInt") || ty_str.contains("Int") {
+                let scalar_qty = if ty_str.contains("usize")
+                    || ty_str.contains("isize")
+                    || ty_str.contains("u64")
+                    || ty_str.contains("i64")
+                    || ty_str.contains("u32")
+                    || ty_str.contains("i32")
+                    || ty_str.contains("UInt")
+                    || ty_str.contains("Int")
+                {
                     Quantity::One
                 } else {
                     p.quantity
                 };
                 let ty = if ty_str.contains("Pointer") {
                     // Pointer type - i64
-                    Type::new(TypeKind::Pointer(Box::new(Type::new(TypeKind::UInt, Quantity::Many, Span::default()))), p.quantity, Span::default())
-                } else if ty_str.contains("usize") || ty_str.contains("isize") || ty_str.contains("u64") || ty_str.contains("i64") || ty_str.contains("UInt") {
+                    Type::new(
+                        TypeKind::Pointer(Box::new(Type::new(
+                            TypeKind::UInt,
+                            Quantity::Many,
+                            Span::default(),
+                        ))),
+                        p.quantity,
+                        Span::default(),
+                    )
+                } else if ty_str.contains("usize")
+                    || ty_str.contains("isize")
+                    || ty_str.contains("u64")
+                    || ty_str.contains("i64")
+                    || ty_str.contains("UInt")
+                {
                     Type::new(TypeKind::UInt, scalar_qty, Span::default())
-                } else if ty_str.contains("u32") || ty_str.contains("i32") || ty_str.contains("Int") {
+                } else if ty_str.contains("u32") || ty_str.contains("i32") || ty_str.contains("Int")
+                {
                     Type::new(TypeKind::Int, scalar_qty, Span::default())
                 } else if ty_str.contains("String") {
                     Type::new(TypeKind::String, p.quantity, Span::default())
@@ -1064,18 +1101,26 @@ impl<'ctx> LLVMModuleBuilder<'ctx> {
         let param_types = param_types?;
 
         // Use the declared return type if available
-        let ret_type: Option<BasicTypeEnum<'ctx>> = extern_fn.return_type.as_ref().and_then(|ret_ty| {
-            let ty = if ret_ty.contains("usize") || ret_ty.contains("isize") || ret_ty.contains("u64") || ret_ty.contains("i64") || ret_ty.contains("UInt") {
-                Type::new(TypeKind::UInt, Quantity::One, Span::default())  // Use One for scalar return (i64)
-            } else if ret_ty.contains("u32") || ret_ty.contains("i32") || ret_ty.contains("Int") {
-                Type::new(TypeKind::Int, Quantity::One, Span::default())  // Use One for scalar return (i64)
-            } else {
-                // Default to Int for unknown types
-                Type::new(TypeKind::Int, Quantity::One, Span::default())  // Use One for scalar return
-            };
-            let qa = crate::codegen::abi::lower_pir_type(&ty, &HashMap::new(), &[]);
-            qa.ok().and_then(|q| self.type_lowering.lower_quantity_aware(&q).ok())
-        });
+        let ret_type: Option<BasicTypeEnum<'ctx>> =
+            extern_fn.return_type.as_ref().and_then(|ret_ty| {
+                let ty = if ret_ty.contains("usize")
+                    || ret_ty.contains("isize")
+                    || ret_ty.contains("u64")
+                    || ret_ty.contains("i64")
+                    || ret_ty.contains("UInt")
+                {
+                    Type::new(TypeKind::UInt, Quantity::One, Span::default()) // Use One for scalar return (i64)
+                } else if ret_ty.contains("u32") || ret_ty.contains("i32") || ret_ty.contains("Int")
+                {
+                    Type::new(TypeKind::Int, Quantity::One, Span::default()) // Use One for scalar return (i64)
+                } else {
+                    // Default to Int for unknown types
+                    Type::new(TypeKind::Int, Quantity::One, Span::default()) // Use One for scalar return
+                };
+                let qa = crate::codegen::abi::lower_pir_type(&ty, &HashMap::new(), &[]);
+                qa.ok()
+                    .and_then(|q| self.type_lowering.lower_quantity_aware(&q).ok())
+            });
 
         let fn_type = self.type_lowering.fn_type(ret_type, &param_types, false);
         self.module.add_function(&extern_fn.name, fn_type, None);

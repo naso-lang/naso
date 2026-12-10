@@ -12,7 +12,9 @@
 
 use crate::codegen::context::CodegenContext;
 use crate::codegen::error::{CodegenError, CodegenResult};
-use crate::codegen::llvm::module_builder::{CalleeInfo, EntryParam, LLVMModuleBuilder, ReturnSource, build_entry_signature};
+use crate::codegen::llvm::module_builder::{
+    CalleeInfo, EntryParam, LLVMModuleBuilder, ReturnSource, build_entry_signature,
+};
 use crate::codegen::llvm::value_builder::TensorBinding;
 use crate::codegen::llvm::{
     access_emission::AccessEmitter,
@@ -115,7 +117,7 @@ pub fn lower_schedule_tree_into<'ctx>(
     mut module_builder: Option<&mut LLVMModuleBuilder<'ctx>>,
 ) -> CodegenResult<()> {
     let llvm_context = ctx.llvm_context();
-    
+
     // Create entry block
     let entry = llvm_context.append_basic_block(function, "entry");
     value_builder.builder().position_at_end(entry);
@@ -179,44 +181,44 @@ pub fn lower_schedule_tree_into<'ctx>(
             // A quantum register binds as a pointer like a tensor, but with no element
             // type, because nothing here indexes one. A read stays a diagnostic.
             ParamKind::QRegister => {
-                            value_builder.bind_tensor(
-                                &entry.name,
-                                TensorBinding {
-                                    base: arg.into_pointer_value(),
-                                    // The element type is recorded but never used for indexing: a
-                                    // `QRegister` subscript has no lowering and reports that. Using
-                                    // `i8` is a placeholder that must never be mistaken for a
-                                    // working one.
-                                    elem: value_builder
-                                        .type_lowering()
-                                        .int_type(crate::codegen::abi::IntWidth::I8)
-                                        .into(),
-                                    shape: None,
-                                    // A `QRegister` occupies ONE argument, not the `(ptr, len)` pair
-                                    // a tensor does, so there is no length to forward.
-                                    len: None,
-                                    sub_byte: false,
-                                },
-                            );
-                        }
-                        ParamKind::Struct => {
-                            // Struct: passed by value as aggregate (pointer to struct)
-                            // For now, treat similarly to a tensor but with no element type
-                            value_builder.bind_tensor(
-                                &entry.name,
-                                TensorBinding {
-                                    base: arg.into_pointer_value(),
-                                    elem: value_builder
-                                        .type_lowering()
-                                        .int_type(crate::codegen::abi::IntWidth::I8)
-                                        .into(),
-                                    shape: None,
-                                    len: None,
-                                    sub_byte: false,
-                                },
-                            );
-                        }
-                        // A scalar is stored into an alloca so the body reads it through the same
+                value_builder.bind_tensor(
+                    &entry.name,
+                    TensorBinding {
+                        base: arg.into_pointer_value(),
+                        // The element type is recorded but never used for indexing: a
+                        // `QRegister` subscript has no lowering and reports that. Using
+                        // `i8` is a placeholder that must never be mistaken for a
+                        // working one.
+                        elem: value_builder
+                            .type_lowering()
+                            .int_type(crate::codegen::abi::IntWidth::I8)
+                            .into(),
+                        shape: None,
+                        // A `QRegister` occupies ONE argument, not the `(ptr, len)` pair
+                        // a tensor does, so there is no length to forward.
+                        len: None,
+                        sub_byte: false,
+                    },
+                );
+            }
+            ParamKind::Struct => {
+                // Struct: passed by value as aggregate (pointer to struct)
+                // For now, treat similarly to a tensor but with no element type
+                value_builder.bind_tensor(
+                    &entry.name,
+                    TensorBinding {
+                        base: arg.into_pointer_value(),
+                        elem: value_builder
+                            .type_lowering()
+                            .int_type(crate::codegen::abi::IntWidth::I8)
+                            .into(),
+                        shape: None,
+                        len: None,
+                        sub_byte: false,
+                    },
+                );
+            }
+            // A scalar is stored into an alloca so the body reads it through the same
             // name-resolution path as every other binding; a loop bound lowers as a
             // load of exactly this slot.
             // `Unsupported` has no slot to bind to. `build_entry_signature` refuses
@@ -312,10 +314,10 @@ pub fn lower_schedule_tree_into<'ctx>(
     // arm and leave that caller to emit an unterminated function, the fallback stays
     // and says what it is. It is a compatibility path, NOT a claim that a Naso
     // function may return zero.
-    
+
     // Use module from lowering context (already extracted)
     let module = lowering.module;
-    
+
     let return_type = function.get_type().get_return_type();
     let returned = match (return_type, return_value) {
         (None, _) => None,
@@ -911,9 +913,10 @@ impl<'ctx, 'a> ScheduleLowering<'ctx, 'a> {
         // past it, and silently widening a parameter is the kind of implicit
         // conversion this backend must not insert.
         match ty {
-            inkwell::types::BasicTypeEnum::IntType(t) if t.get_bit_width() == 64 => {
-                Ok(self.value_builder.build_load(t.into(), ptr, name)?.into_int_value())
-            }
+            inkwell::types::BasicTypeEnum::IntType(t) if t.get_bit_width() == 64 => Ok(self
+                .value_builder
+                .build_load(t.into(), ptr, name)?
+                .into_int_value()),
             other => Err(CodegenError::UnsupportedFeature(format!(
                 "symbolic constant `{name}` is bound to {other:?}, but loop bounds are \
                  computed in i64. Widening it here would change the value."
@@ -1205,7 +1208,7 @@ mod tests {
             &pir_module.quantities,
             &pir_module.accesses,
             None,
-            None,  // module_builder
+            None, // module_builder
         );
         assert!(lowering.is_ok());
     }
@@ -1264,7 +1267,7 @@ mod tests {
             &pir_module.quantities,
             &pir_module.accesses,
             None,
-            None,  // module_builder
+            None, // module_builder
         )
         .expect("lowering construction")
     }
@@ -1331,7 +1334,9 @@ mod tests {
 }
 
 /// Implement ScheduleLoweringLike for our concrete type
-impl<'ctx, 'a> crate::codegen::llvm::loop_emission::ScheduleLoweringLike<'ctx> for ScheduleLowering<'ctx, 'a> {
+impl<'ctx, 'a> crate::codegen::llvm::loop_emission::ScheduleLoweringLike<'ctx>
+    for ScheduleLowering<'ctx, 'a>
+{
     fn value_builder(&mut self) -> &mut LlvmValueBuilder<'ctx> {
         self.value_builder
     }
@@ -1341,7 +1346,9 @@ impl<'ctx, 'a> crate::codegen::llvm::loop_emission::ScheduleLoweringLike<'ctx> f
     }
 }
 
-impl<'ctx, 'a> crate::codegen::llvm::parallel::ScheduleLoweringLike<'ctx> for ScheduleLowering<'ctx, 'a> {
+impl<'ctx, 'a> crate::codegen::llvm::parallel::ScheduleLoweringLike<'ctx>
+    for ScheduleLowering<'ctx, 'a>
+{
     fn value_builder(&mut self) -> &mut LlvmValueBuilder<'ctx> {
         self.value_builder
     }

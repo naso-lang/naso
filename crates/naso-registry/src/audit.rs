@@ -6,8 +6,8 @@ use sqlx::PgPool;
 use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::models::*;
 use crate::RegistryError;
+use crate::models::*;
 
 pub struct AuditLogger {
     pool: PgPool,
@@ -17,10 +17,10 @@ impl AuditLogger {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
-    
+
     pub async fn log(&self, event: impl AuditEvent) -> Result<(), RegistryError> {
         let entry = event.to_audit_entry();
-        
+
         sqlx::query(
             r#"
             INSERT INTO audit_log (id, event_type, package_name, version, user_id, ip_address, user_agent, metadata, timestamp)
@@ -38,14 +38,14 @@ impl AuditLogger {
         .bind(entry.timestamp)
         .execute(&self.pool)
         .await?;
-        
+
         Ok(())
     }
-    
+
     pub async fn query(&self, params: AuditParams) -> Result<AuditResponse, RegistryError> {
         let mut query = "SELECT * FROM audit_log WHERE 1=1".to_string();
         let mut bind_count = 0;
-        
+
         if params.start.is_some() {
             bind_count += 1;
             query.push_str(&format!(" AND timestamp >= ${}", bind_count));
@@ -58,16 +58,16 @@ impl AuditLogger {
             bind_count += 1;
             query.push_str(&format!(" AND event_type = ${}", bind_count));
         }
-        
+
         query.push_str(" ORDER BY timestamp DESC");
-        
+
         if let Some(limit) = params.limit {
             bind_count += 1;
             query.push_str(&format!(" LIMIT ${}", bind_count));
         }
-        
+
         let mut q = sqlx::query(&query);
-        
+
         if let Some(start) = params.start {
             q = q.bind(start);
         }
@@ -80,21 +80,24 @@ impl AuditLogger {
         if let Some(limit) = params.limit {
             q = q.bind(limit as i64);
         }
-        
+
         let rows = q.fetch_all(&self.pool).await?;
-        
-        let entries = rows.into_iter().map(|row| AuditEntry {
-            id: row.get("id"),
-            event_type: row.get("event_type"),
-            package_name: row.get("package_name"),
-            version: row.get("version"),
-            user_id: row.get("user_id"),
-            ip_address: row.get("ip_address"),
-            user_agent: row.get("user_agent"),
-            metadata: row.get("metadata"),
-            timestamp: row.get("timestamp"),
-        }).collect();
-        
+
+        let entries = rows
+            .into_iter()
+            .map(|row| AuditEntry {
+                id: row.get("id"),
+                event_type: row.get("event_type"),
+                package_name: row.get("package_name"),
+                version: row.get("version"),
+                user_id: row.get("user_id"),
+                ip_address: row.get("ip_address"),
+                user_agent: row.get("user_agent"),
+                metadata: row.get("metadata"),
+                timestamp: row.get("timestamp"),
+            })
+            .collect();
+
         Ok(AuditResponse { entries })
     }
 }

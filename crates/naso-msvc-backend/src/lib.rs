@@ -39,7 +39,7 @@ impl MsvcBackend {
     /// Create a new MSVC backend for the given target
     pub fn new(target: TargetTriple) -> Result<Self, MsvcBackendError> {
         let context = inkwell::context::Context::create();
-        
+
         // Initialize LLVM targets
         inkwell::targets::Target::initialize_all(&inkwell::targets::InitializationConfig::default());
 
@@ -47,21 +47,28 @@ impl MsvcBackend {
         let triple_str = match target.arch.as_str() {
             "x86_64" => "x86_64-pc-windows-msvc",
             "aarch64" => "aarch64-pc-windows-msvc",
-            _ => return Err(MsvcBackendError::MsvcSpecific(format!("Unsupported architecture for MSVC: {}", target.arch))),
+            _ => {
+                return Err(MsvcBackendError::MsvcSpecific(format!(
+                    "Unsupported architecture for MSVC: {}",
+                    target.arch
+                )));
+            }
         };
 
         let triple = inkwell::targets::TargetTriple::create(triple_str);
         let target = inkwell::targets::Target::from_triple(&triple)
             .map_err(|e| MsvcBackendError::ContextCreation(e.to_string()))?;
 
-        let target_machine = target.create_target_machine(
-            &triple,
-            "generic",
-            "",
-            inkwell::targets::OptimizationLevel::Default,
-            inkwell::targets::RelocMode::Default,
-            inkwell::targets::CodeModel::Default,
-        ).map_err(|e| MsvcBackendError::ContextCreation(e.to_string()))?;
+        let target_machine = target
+            .create_target_machine(
+                &triple,
+                "generic",
+                "",
+                inkwell::targets::OptimizationLevel::Default,
+                inkwell::targets::RelocMode::Default,
+                inkwell::targets::CodeModel::Default,
+            )
+            .map_err(|e| MsvcBackendError::ContextCreation(e.to_string()))?;
 
         Ok(Self {
             context,
@@ -86,14 +93,18 @@ impl MsvcBackend {
                 "x86_64" => "x86_64-pc-windows-msvc",
                 "aarch64" => "aarch64-pc-windows-msvc",
                 _ => "x86_64-pc-windows-msvc",
-            }
+            },
         ));
 
         // Set data layout for MSVC
-        llvm_module.set_data_layout(&self.target_machine.as_ref()
-            .unwrap()
-            .get_target_data()
-            .get_data_layout());
+        llvm_module.set_data_layout(
+            &self
+                .target_machine
+                .as_ref()
+                .unwrap()
+                .get_target_data()
+                .get_data_layout(),
+        );
 
         // Declare external runtime functions
         self.declare_runtime_functions(&llvm_module)?;
@@ -104,7 +115,8 @@ impl MsvcBackend {
         }
 
         // Emit LLVM IR
-        llvm_module.print_to_file(output_path)
+        llvm_module
+            .print_to_file(output_path)
             .map_err(|e| MsvcBackendError::ModuleEmission(e.to_string()))?;
 
         // Also emit object file if requested
@@ -119,7 +131,10 @@ impl MsvcBackend {
         })
     }
 
-    fn declare_runtime_functions(&self, module: &inkwell::module::Module) -> Result<(), MsvcBackendError> {
+    fn declare_runtime_functions(
+        &self,
+        module: &inkwell::module::Module,
+    ) -> Result<(), MsvcBackendError> {
         let void_type = self.context.void_type();
         let i8_ptr_type = self.context.ptr_type(inkwell::AddressSpace::default());
         let i32_type = self.context.i32_type();
@@ -127,32 +142,99 @@ impl MsvcBackend {
 
         // Quantum runtime
         module.add_function("naso_qubit_alloc", i8_ptr_type.fn_type(&[], false), None);
-        module.add_function("naso_qubit_free", void_type.fn_type(&[i8_ptr_type.into()], false), None);
-        module.add_function("naso_gate_h", void_type.fn_type(&[i8_ptr_type.into()], false), None);
-        module.add_function("naso_gate_x", void_type.fn_type(&[i8_ptr_type.into()], false), None);
-        module.add_function("naso_gate_y", void_type.fn_type(&[i8_ptr_type.into()], false), None);
-        module.add_function("naso_gate_z", void_type.fn_type(&[i8_ptr_type.into()], false), None);
-        module.add_function("naso_gate_cnot", void_type.fn_type(&[i8_ptr_type.into(), i8_ptr_type.into()], false), None);
-        module.add_function("naso_measure", i1_type.fn_type(&[i8_ptr_type.into()], false), None);
+        module.add_function(
+            "naso_qubit_free",
+            void_type.fn_type(&[i8_ptr_type.into()], false),
+            None,
+        );
+        module.add_function(
+            "naso_gate_h",
+            void_type.fn_type(&[i8_ptr_type.into()], false),
+            None,
+        );
+        module.add_function(
+            "naso_gate_x",
+            void_type.fn_type(&[i8_ptr_type.into()], false),
+            None,
+        );
+        module.add_function(
+            "naso_gate_y",
+            void_type.fn_type(&[i8_ptr_type.into()], false),
+            None,
+        );
+        module.add_function(
+            "naso_gate_z",
+            void_type.fn_type(&[i8_ptr_type.into()], false),
+            None,
+        );
+        module.add_function(
+            "naso_gate_cnot",
+            void_type.fn_type(&[i8_ptr_type.into(), i8_ptr_type.into()], false),
+            None,
+        );
+        module.add_function(
+            "naso_measure",
+            i1_type.fn_type(&[i8_ptr_type.into()], false),
+            None,
+        );
 
         // Effect runtime
-        module.add_function("naso_effect_perform", i8_ptr_type.fn_type(&[
-            self.context.ptr_type(inkwell::AddressSpace::default()).into(), // effect name
-            self.context.ptr_type(inkwell::AddressSpace::default()).into(), // args array
-        ], false), None);
-        module.add_function("naso_effect_handle", void_type.fn_type(&[
-            self.context.ptr_type(inkwell::AddressSpace::default()).into(), // effect name
-            self.context.ptr_type(inkwell::AddressSpace::default()).into(), // handler
-        ], false), None);
+        module.add_function(
+            "naso_effect_perform",
+            i8_ptr_type.fn_type(
+                &[
+                    self.context
+                        .ptr_type(inkwell::AddressSpace::default())
+                        .into(), // effect name
+                    self.context
+                        .ptr_type(inkwell::AddressSpace::default())
+                        .into(), // args array
+                ],
+                false,
+            ),
+            None,
+        );
+        module.add_function(
+            "naso_effect_handle",
+            void_type.fn_type(
+                &[
+                    self.context
+                        .ptr_type(inkwell::AddressSpace::default())
+                        .into(), // effect name
+                    self.context
+                        .ptr_type(inkwell::AddressSpace::default())
+                        .into(), // handler
+                ],
+                false,
+            ),
+            None,
+        );
 
         // Memory management
-        module.add_function("naso_alloc", i8_ptr_type.fn_type(&[i32_type.into()], false), None);
-        module.add_function("naso_free", void_type.fn_type(&[i8_ptr_type.into()], false), None);
+        module.add_function(
+            "naso_alloc",
+            i8_ptr_type.fn_type(&[i32_type.into()], false),
+            None,
+        );
+        module.add_function(
+            "naso_free",
+            void_type.fn_type(&[i8_ptr_type.into()], false),
+            None,
+        );
 
         // Panic/unwind
-        module.add_function("naso_panic", void_type.fn_type(&[
-            self.context.ptr_type(inkwell::AddressSpace::default()).into(), // message
-        ], false), None);
+        module.add_function(
+            "naso_panic",
+            void_type.fn_type(
+                &[
+                    self.context
+                        .ptr_type(inkwell::AddressSpace::default())
+                        .into(), // message
+                ],
+                false,
+            ),
+            None,
+        );
 
         Ok(())
     }
@@ -163,16 +245,23 @@ impl MsvcBackend {
         func: &naso_compiler::ir::Function,
     ) -> Result<(), MsvcBackendError> {
         let return_type = self.translate_type(&func.return_type)?;
-        let param_types: Result<Vec<_>, _> = func.params.iter()
+        let param_types: Result<Vec<_>, _> = func
+            .params
+            .iter()
             .map(|p| self.translate_type(&p.ty))
             .collect();
         let param_types = param_types?;
 
-        let fn_type = return_type.fn_type(&param_types.iter().map(|t| t.into()).collect::<Vec<_>>(), false);
+        let fn_type = return_type.fn_type(
+            &param_types.iter().map(|t| t.into()).collect::<Vec<_>>(),
+            false,
+        );
         let llvm_fn = module.add_function(&func.name, fn_type, None);
 
         // Set calling convention for MSVC
-        llvm_fn.set_call_conventions(inkwell::calling_convention::CallingConvention::MicrosoftFastcall);
+        llvm_fn.set_call_conventions(
+            inkwell::calling_convention::CallingConvention::MicrosoftFastcall,
+        );
 
         // Create entry block
         let entry = self.context.append_basic_block(llvm_fn, "entry");
@@ -201,7 +290,10 @@ impl MsvcBackend {
         Ok(())
     }
 
-    fn translate_type(&self, ty: &naso_compiler::ir::Type) -> Result<inkwell::types::AnyTypeEnum<'_>, MsvcBackendError> {
+    fn translate_type(
+        &self,
+        ty: &naso_compiler::ir::Type,
+    ) -> Result<inkwell::types::AnyTypeEnum<'_>, MsvcBackendError> {
         use naso_compiler::ir::Type::*;
 
         Ok(match ty {
@@ -220,32 +312,44 @@ impl MsvcBackend {
             Float(64) => self.context.f64_type().as_any_type_enum(),
             Pointer(inner) => {
                 let inner_type = self.translate_type(inner)?;
-                self.context.ptr_type(inkwell::AddressSpace::default()).as_any_type_enum()
+                self.context
+                    .ptr_type(inkwell::AddressSpace::default())
+                    .as_any_type_enum()
             }
             Array(inner, len) => {
                 let inner_type = self.translate_type(inner)?;
                 inner_type.array_type(*len as u32).as_any_type_enum()
             }
             Struct(fields) => {
-                let field_types: Result<Vec<_>, _> = fields.iter()
-                    .map(|f| self.translate_type(&f.ty))
-                    .collect();
+                let field_types: Result<Vec<_>, _> =
+                    fields.iter().map(|f| self.translate_type(&f.ty)).collect();
                 let field_types = field_types?;
                 let struct_type = self.context.struct_type(&field_types, false);
                 struct_type.as_any_type_enum()
             }
             Function(params, ret) => {
-                let param_types: Result<Vec<_>, _> = params.iter()
-                    .map(|p| self.translate_type(p))
-                    .collect();
+                let param_types: Result<Vec<_>, _> =
+                    params.iter().map(|p| self.translate_type(p)).collect();
                 let ret_type = self.translate_type(ret)?;
-                ret_type.fn_type(&param_types.iter().map(|t| t.into()).collect::<Vec<_>>(), false).as_any_type_enum()
+                ret_type
+                    .fn_type(
+                        &param_types.iter().map(|t| t.into()).collect::<Vec<_>>(),
+                        false,
+                    )
+                    .as_any_type_enum()
             }
             Quantum(_, _) => {
                 // Opaque pointer for quantum types
-                self.context.ptr_type(inkwell::AddressSpace::default()).as_any_type_enum()
+                self.context
+                    .ptr_type(inkwell::AddressSpace::default())
+                    .as_any_type_enum()
             }
-            _ => return Err(MsvcBackendError::TypeTranslation(format!("Unsupported type: {:?}", ty))),
+            _ => {
+                return Err(MsvcBackendError::TypeTranslation(format!(
+                    "Unsupported type: {:?}",
+                    ty
+                )));
+            }
         })
     }
 
@@ -267,15 +371,17 @@ impl MsvcBackend {
                 builder.build_return(None)?;
             }
             Call { func, args, dest } => {
-                let arg_vals: Result<Vec<_>, _> = args.iter()
+                let arg_vals: Result<Vec<_>, _> = args
+                    .iter()
                     .map(|a| self.compile_value(builder, a, fn_ctx))
                     .collect();
                 let arg_vals = arg_vals?;
 
                 // Look up function
                 let module = fn_ctx.get_global_parent();
-                let callee = module.get_function(func)
-                    .ok_or_else(|| MsvcBackendError::FunctionCompilation(format!("Function not found: {}", func)))?;
+                let callee = module.get_function(func).ok_or_else(|| {
+                    MsvcBackendError::FunctionCompilation(format!("Function not found: {}", func))
+                })?;
 
                 let call_site = builder.build_call(callee, &arg_vals, "call")?;
                 if let Some(dest) = dest {
@@ -287,22 +393,84 @@ impl MsvcBackend {
                 let l = self.compile_value(builder, lhs, fn_ctx)?;
                 let r = self.compile_value(builder, rhs, params)?;
                 let result = match op {
-                    naso_compiler::ir::BinaryOp::Add => builder.build_int_add(l.into_int_value(), r.into_int_value(), "add")?.as_any_value_enum(),
-                    naso_compiler::ir::BinaryOp::Sub => builder.build_int_sub(l.into_int_value(), r.into_int_value(), "sub")?.as_any_value_enum(),
-                    naso_compiler::ir::BinaryOp::Mul => builder.build_int_mul(l.into_int_value(), r.into_int_value(), "mul")?.as_any_value_enum(),
-                    naso_compiler::ir::BinaryOp::Div => builder.build_int_signed_div(l.into_int_value(), r.into_int_value(), "div")?.as_any_value_enum(),
-                    naso_compiler::ir::BinaryOp::Mod => builder.build_int_signed_rem(l.into_int_value(), r.into_int_value(), "mod")?.as_any_value_enum(),
-                    naso_compiler::ir::BinaryOp::And => builder.build_and(l.into_int_value(), r.into_int_value(), "and")?.as_any_value_enum(),
-                    naso_compiler::ir::BinaryOp::Or => builder.build_or(l.into_int_value(), r.into_int_value(), "or")?.as_any_value_enum(),
-                    naso_compiler::ir::BinaryOp::Xor => builder.build_xor(l.into_int_value(), r.into_int_value(), "xor")?.as_any_value_enum(),
-                    naso_compiler::ir::BinaryOp::Shl => builder.build_left_shift(l.into_int_value(), r.into_int_value(), "shl")?.as_any_value_enum(),
-                    naso_compiler::ir::BinaryOp::Shr => builder.build_right_shift(l.into_int_value(), r.into_int_value(), false, "shr")?.as_any_value_enum(),
-                    naso_compiler::ir::BinaryOp::Eq => builder.build_int_compare(inkwell::IntPredicate::EQ, l.into_int_value(), r.into_int_value(), "eq")?.as_any_value_enum(),
-                    naso_compiler::ir::BinaryOp::Ne => builder.build_int_compare(inkwell::IntPredicate::NE, l.into_int_value(), r.into_int_value(), "ne")?.as_any_value_enum(),
-                    naso_compiler::ir::BinaryOp::Lt => builder.build_int_compare(inkwell::IntPredicate::SLT, l.into_int_value(), r.into_int_value(), "lt")?.as_any_value_enum(),
-                    naso_compiler::ir::BinaryOp::Le => builder.build_int_compare(inkwell::IntPredicate::SLE, l.into_int_value(), r.into_int_value(), "le")?.as_any_value_enum(),
-                    naso_compiler::ir::BinaryOp::Gt => builder.build_int_compare(inkwell::IntPredicate::SGT, l.into_int_value(), r.into_int_value(), "gt")?.as_any_value_enum(),
-                    naso_compiler::ir::BinaryOp::Ge => builder.build_int_compare(inkwell::IntPredicate::SGE, l.into_int_value(), r.into_int_value(), "ge")?.as_any_value_enum(),
+                    naso_compiler::ir::BinaryOp::Add => builder
+                        .build_int_add(l.into_int_value(), r.into_int_value(), "add")?
+                        .as_any_value_enum(),
+                    naso_compiler::ir::BinaryOp::Sub => builder
+                        .build_int_sub(l.into_int_value(), r.into_int_value(), "sub")?
+                        .as_any_value_enum(),
+                    naso_compiler::ir::BinaryOp::Mul => builder
+                        .build_int_mul(l.into_int_value(), r.into_int_value(), "mul")?
+                        .as_any_value_enum(),
+                    naso_compiler::ir::BinaryOp::Div => builder
+                        .build_int_signed_div(l.into_int_value(), r.into_int_value(), "div")?
+                        .as_any_value_enum(),
+                    naso_compiler::ir::BinaryOp::Mod => builder
+                        .build_int_signed_rem(l.into_int_value(), r.into_int_value(), "mod")?
+                        .as_any_value_enum(),
+                    naso_compiler::ir::BinaryOp::And => builder
+                        .build_and(l.into_int_value(), r.into_int_value(), "and")?
+                        .as_any_value_enum(),
+                    naso_compiler::ir::BinaryOp::Or => builder
+                        .build_or(l.into_int_value(), r.into_int_value(), "or")?
+                        .as_any_value_enum(),
+                    naso_compiler::ir::BinaryOp::Xor => builder
+                        .build_xor(l.into_int_value(), r.into_int_value(), "xor")?
+                        .as_any_value_enum(),
+                    naso_compiler::ir::BinaryOp::Shl => builder
+                        .build_left_shift(l.into_int_value(), r.into_int_value(), "shl")?
+                        .as_any_value_enum(),
+                    naso_compiler::ir::BinaryOp::Shr => builder
+                        .build_right_shift(l.into_int_value(), r.into_int_value(), false, "shr")?
+                        .as_any_value_enum(),
+                    naso_compiler::ir::BinaryOp::Eq => builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::EQ,
+                            l.into_int_value(),
+                            r.into_int_value(),
+                            "eq",
+                        )?
+                        .as_any_value_enum(),
+                    naso_compiler::ir::BinaryOp::Ne => builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::NE,
+                            l.into_int_value(),
+                            r.into_int_value(),
+                            "ne",
+                        )?
+                        .as_any_value_enum(),
+                    naso_compiler::ir::BinaryOp::Lt => builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::SLT,
+                            l.into_int_value(),
+                            r.into_int_value(),
+                            "lt",
+                        )?
+                        .as_any_value_enum(),
+                    naso_compiler::ir::BinaryOp::Le => builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::SLE,
+                            l.into_int_value(),
+                            r.into_int_value(),
+                            "le",
+                        )?
+                        .as_any_value_enum(),
+                    naso_compiler::ir::BinaryOp::Gt => builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::SGT,
+                            l.into_int_value(),
+                            r.into_int_value(),
+                            "gt",
+                        )?
+                        .as_any_value_enum(),
+                    naso_compiler::ir::BinaryOp::Ge => builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::SGE,
+                            l.into_int_value(),
+                            r.into_int_value(),
+                            "ge",
+                        )?
+                        .as_any_value_enum(),
                 };
                 if let Some(dest) = dest {
                     // Store to dest
@@ -321,16 +489,23 @@ impl MsvcBackend {
                 builder.build_store(dest_val.into_pointer_value(), src_val)?;
             }
             Branch { target } => {
-                let target_bb = block_map.get(target)
-                    .ok_or_else(|| MsvcBackendError::FunctionCompilation(format!("Block not found: {}", target)))?;
+                let target_bb = block_map.get(target).ok_or_else(|| {
+                    MsvcBackendError::FunctionCompilation(format!("Block not found: {}", target))
+                })?;
                 builder.build_unconditional_branch(*target_bb)?;
             }
-            CondBranch { cond, then_bb, else_bb } => {
+            CondBranch {
+                cond,
+                then_bb,
+                else_bb,
+            } => {
                 let c = self.compile_value(builder, cond, fn_ctx)?;
-                let then_block = block_map.get(then_bb)
-                    .ok_or_else(|| MsvcBackendError::FunctionCompilation(format!("Block not found: {}", then_bb)))?;
-                let else_block = block_map.get(else_bb)
-                    .ok_or_else(|| MsvcBackendError::FunctionCompilation(format!("Block not found: {}", else_bb)))?;
+                let then_block = block_map.get(then_bb).ok_or_else(|| {
+                    MsvcBackendError::FunctionCompilation(format!("Block not found: {}", then_bb))
+                })?;
+                let else_block = block_map.get(else_bb).ok_or_else(|| {
+                    MsvcBackendError::FunctionCompilation(format!("Block not found: {}", else_bb))
+                })?;
                 builder.build_conditional_branch(c.into_int_value(), *then_block, *else_block)?;
             }
             Alloc { ty, dest } => {
@@ -340,16 +515,27 @@ impl MsvcBackend {
                     // Store alloca to dest
                 }
             }
-            QuantumOp { op, qubits, params: qparams, dest } => {
+            QuantumOp {
+                op,
+                qubits,
+                params: qparams,
+                dest,
+            } => {
                 self.compile_quantum_op(builder, fn_ctx, op, qubits, qparams, dest)?;
             }
-            EffectOp { effect, operation, args, dest } => {
+            EffectOp {
+                effect,
+                operation,
+                args,
+                dest,
+            } => {
                 self.compile_effect_op(builder, fn_ctx, effect, operation, args, dest)?;
             }
             _ => {
-                return Err(MsvcBackendError::UnsupportedFeature(
-                    format!("Instruction not yet implemented: {:?}", instr)
-                ));
+                return Err(MsvcBackendError::UnsupportedFeature(format!(
+                    "Instruction not yet implemented: {:?}",
+                    instr
+                )));
             }
         }
 
@@ -366,17 +552,25 @@ impl MsvcBackend {
 
         match val {
             Constant(c) => self.compile_constant(builder, c),
-            Param(idx) => Ok(fn_ctx.get_nth_param(*idx as u32)
-                .ok_or_else(|| MsvcBackendError::FunctionCompilation(format!("Param {} not found", idx)))?
+            Param(idx) => Ok(fn_ctx
+                .get_nth_param(*idx as u32)
+                .ok_or_else(|| {
+                    MsvcBackendError::FunctionCompilation(format!("Param {} not found", idx))
+                })?
                 .as_any_value_enum()),
             Local(name) => {
                 // Local variable lookup would need symbol table
-                Err(MsvcBackendError::UnsupportedFeature("Local variable lookup".into()))
+                Err(MsvcBackendError::UnsupportedFeature(
+                    "Local variable lookup".into(),
+                ))
             }
             Global(name) => {
                 let module = fn_ctx.get_global_parent();
-                module.get_global(name)
-                    .ok_or_else(|| MsvcBackendError::FunctionCompilation(format!("Global not found: {}", name)))?
+                module
+                    .get_global(name)
+                    .ok_or_else(|| {
+                        MsvcBackendError::FunctionCompilation(format!("Global not found: {}", name))
+                    })?
                     .as_any_value_enum()
             }
         }
@@ -390,7 +584,11 @@ impl MsvcBackend {
         use naso_compiler::ir::Constant::*;
 
         Ok(match c {
-            Bool(b) => self.context.bool_type().const_int(*b as u64, false).as_any_value_enum(),
+            Bool(b) => self
+                .context
+                .bool_type()
+                .const_int(*b as u64, false)
+                .as_any_value_enum(),
             Int(i, bits) => {
                 let ty = match bits {
                     8 => self.context.i8_type(),
@@ -398,7 +596,12 @@ impl MsvcBackend {
                     32 => self.context.i32_type(),
                     64 => self.context.i64_type(),
                     128 => self.context.i128_type(),
-                    _ => return Err(MsvcBackendError::TypeTranslation(format!("Unsupported int size: {}", bits))),
+                    _ => {
+                        return Err(MsvcBackendError::TypeTranslation(format!(
+                            "Unsupported int size: {}",
+                            bits
+                        )));
+                    }
                 };
                 ty.const_int(*i as u64, true).as_any_value_enum()
             }
@@ -409,7 +612,12 @@ impl MsvcBackend {
                     32 => self.context.i32_type(),
                     64 => self.context.i64_type(),
                     128 => self.context.i128_type(),
-                    _ => return Err(MsvcBackendError::TypeTranslation(format!("Unsupported uint size: {}", bits))),
+                    _ => {
+                        return Err(MsvcBackendError::TypeTranslation(format!(
+                            "Unsupported uint size: {}",
+                            bits
+                        )));
+                    }
                 };
                 ty.const_int(*u as u64, false).as_any_value_enum()
             }
@@ -417,12 +625,25 @@ impl MsvcBackend {
                 let ty = match bits {
                     32 => self.context.f32_type(),
                     64 => self.context.f64_type(),
-                    _ => return Err(MsvcBackendError::TypeTranslation(format!("Unsupported float size: {}", bits))),
+                    _ => {
+                        return Err(MsvcBackendError::TypeTranslation(format!(
+                            "Unsupported float size: {}",
+                            bits
+                        )));
+                    }
                 };
                 ty.const_float(*f as f64).as_any_value_enum()
             }
-            Null => self.context.ptr_type(inkwell::AddressSpace::default()).const_null().as_any_value_enum(),
-            Undef => return Err(MsvcBackendError::UnsupportedFeature("Undef constant".into())),
+            Null => self
+                .context
+                .ptr_type(inkwell::AddressSpace::default())
+                .const_null()
+                .as_any_value_enum(),
+            Undef => {
+                return Err(MsvcBackendError::UnsupportedFeature(
+                    "Undef constant".into(),
+                ));
+            }
         })
     }
 
@@ -438,19 +659,24 @@ impl MsvcBackend {
         let module = fn_ctx.get_global_parent();
         let i8_ptr = self.context.ptr_type(inkwell::AddressSpace::default());
 
-        let qubit_vals: Result<Vec<_>, _> = qubits.iter()
+        let qubit_vals: Result<Vec<_>, _> = qubits
+            .iter()
             .map(|q| self.compile_value(builder, q, fn_ctx))
             .collect();
         let qubit_vals = qubit_vals?;
 
         let runtime_fn = match op {
             naso_compiler::ir::QuantumOp::Alloc => {
-                let alloc_fn = module.get_function("naso_qubit_alloc")
-                    .ok_or_else(|| MsvcBackendError::FunctionCompilation("naso_qubit_alloc not found".into()))?;
+                let alloc_fn = module.get_function("naso_qubit_alloc").ok_or_else(|| {
+                    MsvcBackendError::FunctionCompilation("naso_qubit_alloc not found".into())
+                })?;
                 let call = builder.build_call(alloc_fn, &[], "qubit_alloc")?;
                 if let Some(dest) = dest {
                     let dest_val = self.compile_value(builder, dest, fn_ctx)?;
-                    builder.build_store(dest_val.into_pointer_value(), call.try_as_basic_value().left().unwrap())?;
+                    builder.build_store(
+                        dest_val.into_pointer_value(),
+                        call.try_as_basic_value().left().unwrap(),
+                    )?;
                 }
                 return Ok(());
             }
@@ -461,21 +687,31 @@ impl MsvcBackend {
             naso_compiler::ir::QuantumOp::Z => "naso_gate_z",
             naso_compiler::ir::QuantumOp::CNot => "naso_gate_cnot",
             naso_compiler::ir::QuantumOp::Measure => {
-                let measure_fn = module.get_function("naso_measure")
-                    .ok_or_else(|| MsvcBackendError::FunctionCompilation("naso_measure not found".into()))?;
+                let measure_fn = module.get_function("naso_measure").ok_or_else(|| {
+                    MsvcBackendError::FunctionCompilation("naso_measure not found".into())
+                })?;
                 let q = qubit_vals[0].into_pointer_value();
                 let call = builder.build_call(measure_fn, &[q.into()], "qubit_measure")?;
                 if let Some(dest) = dest {
                     let dest_val = self.compile_value(builder, dest, fn_ctx)?;
-                    builder.build_store(dest_val.into_pointer_value(), call.try_as_basic_value().left().unwrap())?;
+                    builder.build_store(
+                        dest_val.into_pointer_value(),
+                        call.try_as_basic_value().left().unwrap(),
+                    )?;
                 }
                 return Ok(());
             }
-            _ => return Err(MsvcBackendError::UnsupportedFeature(format!("Quantum op: {:?}", op))),
+            _ => {
+                return Err(MsvcBackendError::UnsupportedFeature(format!(
+                    "Quantum op: {:?}",
+                    op
+                )));
+            }
         };
 
-        let fn_val = module.get_function(runtime_fn)
-            .ok_or_else(|| MsvcBackendError::FunctionCompilation(format!("{} not found", runtime_fn)))?;
+        let fn_val = module.get_function(runtime_fn).ok_or_else(|| {
+            MsvcBackendError::FunctionCompilation(format!("{} not found", runtime_fn))
+        })?;
 
         let args: Vec<_> = qubit_vals.iter().map(|v| v.into()).collect();
         builder.build_call(fn_val, &args, "quantum_call")?;
@@ -500,7 +736,8 @@ impl MsvcBackend {
         let effect_name_str = builder.build_global_string_ptr(&effect_name, "effect_name")?;
 
         // Create args array
-        let arg_vals: Result<Vec<_>, _> = args.iter()
+        let arg_vals: Result<Vec<_>, _> = args
+            .iter()
             .map(|a| self.compile_value(builder, a, fn_ctx))
             .collect();
         let arg_vals = arg_vals?;
@@ -512,37 +749,48 @@ impl MsvcBackend {
         // Store each argument
         for (i, arg) in arg_vals.iter().enumerate() {
             let idx = self.context.i32_type().const_int(i as u64, false);
-            let elem_ptr = unsafe {
-                builder.build_gep(array_alloca, &[idx], "arg_elem")?
-            };
+            let elem_ptr = unsafe { builder.build_gep(array_alloca, &[idx], "arg_elem")? };
             builder.build_store(elem_ptr, arg)?;
         }
 
         // Call effect perform
-        let perform_fn = module.get_function("naso_effect_perform")
-            .ok_or_else(|| MsvcBackendError::FunctionCompilation("naso_effect_perform not found".into()))?;
+        let perform_fn = module.get_function("naso_effect_perform").ok_or_else(|| {
+            MsvcBackendError::FunctionCompilation("naso_effect_perform not found".into())
+        })?;
 
-        let call = builder.build_call(perform_fn, &[
-            effect_name_str.as_pointer_value().into(),
-            array_alloca.into(),
-        ], "effect_call")?;
+        let call = builder.build_call(
+            perform_fn,
+            &[
+                effect_name_str.as_pointer_value().into(),
+                array_alloca.into(),
+            ],
+            "effect_call",
+        )?;
 
         if let Some(dest) = dest {
             let dest_val = self.compile_value(builder, dest, fn_ctx)?;
-            builder.build_store(dest_val.into_pointer_value(), call.try_as_basic_value().left().unwrap())?;
+            builder.build_store(
+                dest_val.into_pointer_value(),
+                call.try_as_basic_value().left().unwrap(),
+            )?;
         }
 
         Ok(())
     }
 
     fn emit_object_file(&self, output_path: &Path) -> Result<(), MsvcBackendError> {
-        let module = self.module.as_ref()
+        let module = self
+            .module
+            .as_ref()
             .ok_or_else(|| MsvcBackendError::ModuleEmission("No module to emit".into()))?;
 
-        let target_machine = self.target_machine.as_ref()
+        let target_machine = self
+            .target_machine
+            .as_ref()
             .ok_or_else(|| MsvcBackendError::ContextCreation("No target machine".into()))?;
 
-        target_machine.write_to_file(module, inkwell::targets::FileType::Object, output_path)
+        target_machine
+            .write_to_file(module, inkwell::targets::FileType::Object, output_path)
             .map_err(|e| MsvcBackendError::ModuleEmission(e.to_string()))?;
 
         Ok(())
@@ -568,8 +816,7 @@ impl CodegenBackend for MsvcBackend {
     }
 
     fn supports_target(&self, target: TargetTriple) -> bool {
-        matches!(target.arch.as_str(), "x86_64" | "aarch64")
-            && target.os == "windows"
+        matches!(target.arch.as_str(), "x86_64" | "aarch64") && target.os == "windows"
     }
 }
 
@@ -592,14 +839,17 @@ impl MsvcStaticLibBackend {
         // First emit object files
         let mut msvc_backend = MsvcBackend::new(self.target)?;
         let temp_dir = tempfile::tempdir().unwrap();
-        
+
         // Compile each function to separate object file
         for func in &module.functions {
             let obj_path = temp_dir.path().join(format!("{}.obj", func.name));
-            msvc_backend.compile_module(&IrModule {
-                functions: vec![func.clone()],
-                ..module.clone()
-            }, &obj_path)?;
+            msvc_backend.compile_module(
+                &IrModule {
+                    functions: vec![func.clone()],
+                    ..module.clone()
+                },
+                &obj_path,
+            )?;
         }
 
         // Use lib.exe to create static library
@@ -615,8 +865,9 @@ impl MsvcStaticLibBackend {
             cmd.arg(obj);
         }
 
-        let status = cmd.status()
-            .map_err(|e| MsvcBackendError::ModuleEmission(format!("Failed to run lib.exe: {}", e)))?;
+        let status = cmd.status().map_err(|e| {
+            MsvcBackendError::ModuleEmission(format!("Failed to run lib.exe: {}", e))
+        })?;
 
         if !status.success() {
             return Err(MsvcBackendError::ModuleEmission("lib.exe failed".into()));

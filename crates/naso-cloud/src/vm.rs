@@ -68,14 +68,17 @@ impl VmMetadata {
     /// Get all metadata as JSON
     pub async fn all() -> Result<serde_json::Value> {
         let client = reqwest::Client::new();
-        
+
         match Self::detect_provider() {
             CloudProvider::Aws => {
-                let resp = client.get("http://169.254.169.254/latest/dynamic/instance-identity/document")
+                let resp = client
+                    .get("http://169.254.169.254/latest/dynamic/instance-identity/document")
                     .send()
                     .await
                     .map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))?;
-                resp.json().await.map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))
+                resp.json()
+                    .await
+                    .map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))
             }
             CloudProvider::Gcp => {
                 let resp = client.get("http://metadata.google.internal/computeMetadata/v1/instance/?recursive=true")
@@ -83,15 +86,20 @@ impl VmMetadata {
                     .send()
                     .await
                     .map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))?;
-                resp.json().await.map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))
+                resp.json()
+                    .await
+                    .map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))
             }
             CloudProvider::Azure => {
-                let resp = client.get("http://169.254.169.254/metadata/instance?api-version=2021-02-01")
+                let resp = client
+                    .get("http://169.254.169.254/metadata/instance?api-version=2021-02-01")
                     .header("Metadata", "true")
                     .send()
                     .await
                     .map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))?;
-                resp.json().await.map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))
+                resp.json()
+                    .await
+                    .map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))
             }
             _ => Err(CloudError::VmMetadataNotFound("all".into())),
         }
@@ -115,53 +123,71 @@ impl VmMetadata {
     async fn aws_metadata(key: &str) -> Result<String> {
         let client = reqwest::Client::new();
         let url = format!("http://169.254.169.254/latest/meta-data/{}", key);
-        let resp = client.get(&url)
+        let resp = client
+            .get(&url)
             .send()
             .await
             .map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))?;
-        resp.text().await.map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))
+        resp.text()
+            .await
+            .map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))
     }
 
     async fn gcp_metadata(key: &str) -> Result<String> {
         let client = reqwest::Client::new();
         let url = format!("http://metadata.google.internal/computeMetadata/v1/{}", key);
-        let resp = client.get(&url)
+        let resp = client
+            .get(&url)
             .header("Metadata-Flavor", "Google")
             .send()
             .await
             .map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))?;
-        resp.text().await.map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))
+        resp.text()
+            .await
+            .map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))
     }
 
     async fn azure_metadata(key: &str) -> Result<String> {
         let client = reqwest::Client::new();
-        let url = format!("http://169.254.169.254/metadata/{}?api-version=2021-02-01&format=text", key);
-        let resp = client.get(&url)
+        let url = format!(
+            "http://169.254.169.254/metadata/{}?api-version=2021-02-01&format=text",
+            key
+        );
+        let resp = client
+            .get(&url)
             .header("Metadata", "true")
             .send()
             .await
             .map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))?;
-        resp.text().await.map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))
+        resp.text()
+            .await
+            .map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))
     }
 
     async fn do_metadata(key: &str) -> Result<String> {
         let client = reqwest::Client::new();
         let url = format!("http://169.254.169.254/metadata/v1/{}", key);
-        let resp = client.get(&url)
+        let resp = client
+            .get(&url)
             .send()
             .await
             .map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))?;
-        resp.text().await.map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))
+        resp.text()
+            .await
+            .map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))
     }
 
     async fn hetzner_metadata(key: &str) -> Result<String> {
         let client = reqwest::Client::new();
         let url = format!("http://169.254.169.254/hetzner/v1/{}", key);
-        let resp = client.get(&url)
+        let resp = client
+            .get(&url)
             .send()
             .await
             .map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))?;
-        resp.text().await.map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))
+        resp.text()
+            .await
+            .map_err(|e| CloudError::VmMetadataNotFound(e.to_string()))
     }
 }
 

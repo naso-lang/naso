@@ -189,7 +189,11 @@ impl EffectEnv {
                 name: "await".to_string(),
                 params: vec![Param {
                     name: Ident::new("future", Span::default()),
-                    ty: Type::new(TypeKind::Named(Ident::new("Future", Span::default()), vec![]), Quantity::Many, Span::default()),
+                    ty: Type::new(
+                        TypeKind::Named(Ident::new("Future", Span::default()), vec![]),
+                        Quantity::Many,
+                        Span::default(),
+                    ),
                     quantity: Quantity::Many,
                     mutability: Mutability::Immutable,
                     span: Span::default(),
@@ -205,12 +209,20 @@ impl EffectEnv {
                 name: "spawn".to_string(),
                 params: vec![Param {
                     name: Ident::new("thunk", Span::default()),
-                    ty: Type::new(TypeKind::Function(vec![], Box::new(Type::unit(Span::default()))), Quantity::Many, Span::default()),
+                    ty: Type::new(
+                        TypeKind::Function(vec![], Box::new(Type::unit(Span::default()))),
+                        Quantity::Many,
+                        Span::default(),
+                    ),
                     quantity: Quantity::Many,
                     mutability: Mutability::Immutable,
                     span: Span::default(),
                 }],
-                ret_ty: Type::new(TypeKind::Named(Ident::new("Task", Span::default()), vec![]), Quantity::Many, Span::default()),
+                ret_ty: Type::new(
+                    TypeKind::Named(Ident::new("Task", Span::default()), vec![]),
+                    Quantity::Many,
+                    Span::default(),
+                ),
                 is_reversible: false,
                 span: Span::default(),
             },
@@ -232,7 +244,11 @@ impl EffectEnv {
                 name: "throw".to_string(),
                 params: vec![Param {
                     name: Ident::new("error", Span::default()),
-                    ty: Type::new(TypeKind::Named(Ident::new("Error", Span::default()), vec![]), Quantity::Many, Span::default()),
+                    ty: Type::new(
+                        TypeKind::Named(Ident::new("Error", Span::default()), vec![]),
+                        Quantity::Many,
+                        Span::default(),
+                    ),
                     quantity: Quantity::Many,
                     mutability: Mutability::Immutable,
                     span: Span::default(),
@@ -249,14 +265,29 @@ impl EffectEnv {
                 params: vec![
                     Param {
                         name: Ident::new("body", Span::default()),
-                        ty: Type::new(TypeKind::Function(vec![], Box::new(Type::unit(Span::default()))), Quantity::Many, Span::default()),
+                        ty: Type::new(
+                            TypeKind::Function(vec![], Box::new(Type::unit(Span::default()))),
+                            Quantity::Many,
+                            Span::default(),
+                        ),
                         quantity: Quantity::Many,
                         mutability: Mutability::Immutable,
                         span: Span::default(),
                     },
                     Param {
                         name: Ident::new("handler", Span::default()),
-                        ty: Type::new(TypeKind::Function(vec![Type::new(TypeKind::Named(Ident::new("Error", Span::default()), vec![]), Quantity::Many, Span::default())], Box::new(Type::unit(Span::default()))), Quantity::Many, Span::default()),
+                        ty: Type::new(
+                            TypeKind::Function(
+                                vec![Type::new(
+                                    TypeKind::Named(Ident::new("Error", Span::default()), vec![]),
+                                    Quantity::Many,
+                                    Span::default(),
+                                )],
+                                Box::new(Type::unit(Span::default())),
+                            ),
+                            Quantity::Many,
+                            Span::default(),
+                        ),
                         quantity: Quantity::Many,
                         mutability: Mutability::Immutable,
                         span: Span::default(),
@@ -311,15 +342,37 @@ impl EffectEnv {
                 name: "read".to_string(),
                 params: vec![Param {
                     name: Ident::new("buf", Span::default()),
-                    ty: Type::new(TypeKind::Array(Box::new(Type::new(TypeKind::UInt, Quantity::Many, Span::default())), None), Quantity::One, Span::default()),
+                    ty: Type::new(
+                        TypeKind::Array(
+                            Box::new(Type::new(TypeKind::UInt, Quantity::Many, Span::default())),
+                            None,
+                        ),
+                        Quantity::One,
+                        Span::default(),
+                    ),
                     quantity: Quantity::One,
                     mutability: Mutability::InOut,
                     span: Span::default(),
                 }],
-                ret_ty: Type::new(TypeKind::Named(Ident::new("Result", Span::default()), vec![
-                    TypeArg::Type(Type::new(TypeKind::Int, Quantity::Many, Span::default())),
-                    TypeArg::Type(Type::new(TypeKind::String, Quantity::Many, Span::default())),
-                ]), Quantity::Many, Span::default()),
+                ret_ty: Type::new(
+                    TypeKind::Named(
+                        Ident::new("Result", Span::default()),
+                        vec![
+                            TypeArg::Type(Type::new(
+                                TypeKind::Int,
+                                Quantity::Many,
+                                Span::default(),
+                            )),
+                            TypeArg::Type(Type::new(
+                                TypeKind::String,
+                                Quantity::Many,
+                                Span::default(),
+                            )),
+                        ],
+                    ),
+                    Quantity::Many,
+                    Span::default(),
+                ),
                 is_reversible: false,
                 span: Span::default(),
             },
@@ -330,15 +383,37 @@ impl EffectEnv {
                 name: "write".to_string(),
                 params: vec![Param {
                     name: Ident::new("buf", Span::default()),
-                    ty: Type::new(TypeKind::Array(Box::new(Type::new(TypeKind::UInt, Quantity::Many, Span::default())), None), Quantity::Many, Span::default()),
+                    ty: Type::new(
+                        TypeKind::Array(
+                            Box::new(Type::new(TypeKind::UInt, Quantity::Many, Span::default())),
+                            None,
+                        ),
+                        Quantity::Many,
+                        Span::default(),
+                    ),
                     quantity: Quantity::Many,
                     mutability: Mutability::Immutable,
                     span: Span::default(),
                 }],
-                ret_ty: Type::new(TypeKind::Named(Ident::new("Result", Span::default()), vec![
-                    TypeArg::Type(Type::new(TypeKind::Int, Quantity::Many, Span::default())),
-                    TypeArg::Type(Type::new(TypeKind::String, Quantity::Many, Span::default())),
-                ]), Quantity::Many, Span::default()),
+                ret_ty: Type::new(
+                    TypeKind::Named(
+                        Ident::new("Result", Span::default()),
+                        vec![
+                            TypeArg::Type(Type::new(
+                                TypeKind::Int,
+                                Quantity::Many,
+                                Span::default(),
+                            )),
+                            TypeArg::Type(Type::new(
+                                TypeKind::String,
+                                Quantity::Many,
+                                Span::default(),
+                            )),
+                        ],
+                    ),
+                    Quantity::Many,
+                    Span::default(),
+                ),
                 is_reversible: false,
                 span: Span::default(),
             },
@@ -458,9 +533,9 @@ pub struct EffectInference {
 /// Effect constraint for inference
 #[derive(Debug, Clone)]
 pub enum EffectConstraint {
-    Subset(EffectRow, EffectRow), // row1 ⊆ row2
-    Equals(EffectRow, EffectRow), // row1 = row2
-    Contains(EffectRow, EffectKind), // row contains effect
+    Subset(EffectRow, EffectRow),                  // row1 ⊆ row2
+    Equals(EffectRow, EffectRow),                  // row1 = row2
+    Contains(EffectRow, EffectKind),               // row contains effect
     Handle(EffectRow, Vec<EffectKind>, EffectRow), // handle effects in row1 with handlers for row2, result in row3
 }
 

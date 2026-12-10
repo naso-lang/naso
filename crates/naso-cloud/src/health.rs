@@ -103,7 +103,8 @@ impl HealthCheck {
         HealthCheck::new("liveness", move || {
             // Default liveness check - just check if process is alive
             HealthCheckResult::healthy("Process is alive")
-        }).endpoint(path)
+        })
+        .endpoint(path)
     }
 
     /// Readiness probe - indicates if the service can handle traffic
@@ -111,14 +112,16 @@ impl HealthCheck {
         HealthCheck::new("readiness", move || {
             // Default readiness check
             HealthCheckResult::healthy("Service is ready")
-        }).endpoint(path)
+        })
+        .endpoint(path)
     }
 
     /// Startup probe - indicates if the application has started
     pub fn startup(path: &str) -> Self {
         HealthCheck::new("startup", move || {
             HealthCheckResult::healthy("Application started")
-        }).endpoint(path)
+        })
+        .endpoint(path)
     }
 
     /// HTTP health check
@@ -126,18 +129,15 @@ impl HealthCheck {
         let url = url.to_string();
         HealthCheck::new(name, move || {
             // Would make HTTP request
-            HealthCheckResult::healthy("HTTP check passed")
-                .with_detail("url", &url)
+            HealthCheckResult::healthy("HTTP check passed").with_detail("url", &url)
         })
     }
 
     /// Database health check
     pub fn database(name: &str, check_fn: impl Fn() -> Result<()> + Send + Sync + 'static) -> Self {
-        HealthCheck::new(name, move || {
-            match check_fn() {
-                Ok(_) => HealthCheckResult::healthy("Database connection OK"),
-                Err(e) => HealthCheckResult::unhealthy(&format!("Database error: {}", e)),
-            }
+        HealthCheck::new(name, move || match check_fn() {
+            Ok(_) => HealthCheckResult::healthy("Database connection OK"),
+            Err(e) => HealthCheckResult::unhealthy(&format!("Database error: {}", e)),
         })
     }
 

@@ -85,23 +85,33 @@ impl ServiceDiscovery {
             ServiceDiscoveryBackend::Kubernetes => {
                 if let Some(client) = &self.k8s_client {
                     let endpoints = client.discover_service(service, None).await?;
-                    Ok(endpoints.endpoints.into_iter().map(|e| ServiceInstance {
-                        id: e.ip.clone(),
-                        name: service.into(),
-                        address: e.ip,
-                        port: endpoints.ports.first().map(|p| p.port).unwrap_or(80),
-                        tags: vec![],
-                        metadata: HashMap::new(),
-                        health_check: None,
-                    }).collect())
+                    Ok(endpoints
+                        .endpoints
+                        .into_iter()
+                        .map(|e| ServiceInstance {
+                            id: e.ip.clone(),
+                            name: service.into(),
+                            address: e.ip,
+                            port: endpoints.ports.first().map(|p| p.port).unwrap_or(80),
+                            tags: vec![],
+                            metadata: HashMap::new(),
+                            health_check: None,
+                        })
+                        .collect())
                 } else {
-                    Err(CloudError::NotConfigured("Kubernetes client required".into()))
+                    Err(CloudError::NotConfigured(
+                        "Kubernetes client required".into(),
+                    ))
                 }
             }
-            ServiceDiscoveryBackend::Static => {
-                Ok(self.static_services.get(service).cloned().unwrap_or_default())
-            }
-            _ => Err(CloudError::NotImplemented("Service discovery backend not implemented".into())),
+            ServiceDiscoveryBackend::Static => Ok(self
+                .static_services
+                .get(service)
+                .cloned()
+                .unwrap_or_default()),
+            _ => Err(CloudError::NotImplemented(
+                "Service discovery backend not implemented".into(),
+            )),
         }
     }
 
@@ -115,7 +125,9 @@ impl ServiceDiscovery {
                 // Would register with etcd
                 Ok(())
             }
-            _ => Err(CloudError::NotImplemented("Registration not supported for this backend".into())),
+            _ => Err(CloudError::NotImplemented(
+                "Registration not supported for this backend".into(),
+            )),
         }
     }
 
@@ -166,6 +178,10 @@ impl ServiceRegistry {
     pub async fn pick_instance(&mut self, service: &str) -> Result<Option<ServiceInstance>> {
         let instances = self.get_instances(service).await?;
         // Simple round-robin or random selection
-        instances.into_iter().next().map(|i| Some(i)).unwrap_or(None)
+        instances
+            .into_iter()
+            .next()
+            .map(|i| Some(i))
+            .unwrap_or(None)
     }
 }

@@ -465,10 +465,8 @@ impl<'ctx> QIRModuleBuilder<'ctx> {
             PirExpr::Struct { fields } => {
                 // Struct literal: build each field, return as struct
                 // For now, build as a tuple-like struct
-                let field_vals: CodegenResult<Vec<BasicValueEnum<'ctx>>> = fields
-                    .iter()
-                    .map(|f| self.build_expr(f))
-                    .collect();
+                let field_vals: CodegenResult<Vec<BasicValueEnum<'ctx>>> =
+                    fields.iter().map(|f| self.build_expr(f)).collect();
                 let field_vals = field_vals?;
                 // Create a struct type and return it
                 // This is a simplified version - full struct support would need type info

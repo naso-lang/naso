@@ -1,8 +1,8 @@
 // Benchmarks for naso-ffi HTTP parser and async I/O
 
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
-use naso_ffi::http_parser::{naso_parse_http_request, naso_build_response};
+use criterion::{Criterion, black_box, criterion_group, criterion_main};
 use naso_ffi::HttpResponse;
+use naso_ffi::http_parser::{naso_build_response, naso_parse_http_request};
 use std::ptr;
 
 fn bench_http_parser(c: &mut Criterion) {
@@ -63,7 +63,7 @@ fn bench_parse_and_build(c: &mut Criterion) {
                 headers_buf.as_mut_ptr(),
                 headers_buf.len(),
             );
-            
+
             if parsed > 0 {
                 naso_build_response(
                     method_buf.as_ptr(),
@@ -74,11 +74,19 @@ fn bench_parse_and_build(c: &mut Criterion) {
                     0,
                 )
             } else {
-                HttpResponse { ptr: ptr::null(), len: 0 }
+                HttpResponse {
+                    ptr: ptr::null(),
+                    len: 0,
+                }
             }
         })
     });
 }
 
-criterion_group!(benches, bench_http_parser, bench_build_response, bench_parse_and_build);
+criterion_group!(
+    benches,
+    bench_http_parser,
+    bench_build_response,
+    bench_parse_and_build
+);
 criterion_main!(benches);

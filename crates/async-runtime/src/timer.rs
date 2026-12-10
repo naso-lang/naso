@@ -3,12 +3,12 @@
 //! O(1) timer insertion and expiration using multiple wheels at different granularities.
 //! Beats Tokio's heap-based timers for high-throughput scenarios.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use parking_lot::Mutex as ParkingMutex;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle as StdJoinHandle};
 use std::time::{Duration, Instant};
-use std::collections::VecDeque;
-use parking_lot::Mutex as ParkingMutex;
 
 /// Timer wheel for O(1) timer insertion and expiration
 ///
@@ -66,10 +66,10 @@ impl TimerWheel {
     pub fn new() -> Self {
         // Four wheels for wide time range
         let wheel_configs = vec![
-            (1000, 1),           // 1ms resolution, 1 second range
-            (1000, 1_000),       // 1s resolution, ~16 min range
-            (1000, 60_000),      // 1min resolution, ~16 hours range
-            (1000, 3_600_000),   // 1hr resolution, ~41 days range
+            (1000, 1),         // 1ms resolution, 1 second range
+            (1000, 1_000),     // 1s resolution, ~16 min range
+            (1000, 60_000),    // 1min resolution, ~16 hours range
+            (1000, 3_600_000), // 1hr resolution, ~41 days range
         ];
 
         let wheels = wheel_configs
@@ -225,9 +225,10 @@ impl TimerWheel {
 
     /// Get number of pending timers (approximate)
     pub fn pending_count(&self) -> usize {
-        self.wheels.iter().map(|w| {
-            w.lock().iter().map(|v| v.len()).sum::<usize>()
-        }).sum()
+        self.wheels
+            .iter()
+            .map(|w| w.lock().iter().map(|v| v.len()).sum::<usize>())
+            .sum()
     }
 
     /// Cancel a timer by ID (best effort - O(n) scan)
@@ -267,9 +268,12 @@ pub fn sleep(duration: Duration) -> NFuture<()> {
     let future = NFuture::<()>::new();
     let future_clone = future.clone();
 
-    timer_wheel().insert(duration.as_millis() as u64, Box::new(move || {
-        future_clone.complete(());
-    }));
+    timer_wheel().insert(
+        duration.as_millis() as u64,
+        Box::new(move || {
+            future_clone.complete(());
+        }),
+    );
 
     future
 }
@@ -313,14 +317,19 @@ impl<T> NFuture<T> {
 
 impl<T> Clone for NFuture<T> {
     fn clone(&self) -> Self {
-        Self { inner: self.inner.clone() }
+        Self {
+            inner: self.inner.clone(),
+        }
     }
 }
 
 impl<T: Send + 'static> std::future::Future for NFuture<T> {
     type Output = T;
 
-    fn poll(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Self::Output> {
+    fn poll(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
         let this = self.get_mut();
         if let Some(result) = this.inner.result.lock().take() {
             std::task::Poll::Ready(result)
@@ -350,8 +359,8 @@ impl TimerHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicUsize;
     use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
     use std::time::Duration;
 
     #[test]
@@ -360,9 +369,12 @@ mod tests {
         let counter = Arc::new(AtomicUsize::new(0));
         let counter_clone = counter.clone();
 
-        wheel.insert(10, Box::new(move || {
-            counter_clone.fetch_add(1, Ordering::Relaxed);
-        }));
+        wheel.insert(
+            10,
+            Box::new(move || {
+                counter_clone.fetch_add(1, Ordering::Relaxed);
+            }),
+        );
 
         // Tick 10 times
         for _ in 0..10 {
@@ -379,9 +391,12 @@ mod tests {
 
         for i in 1..=5 {
             let c = counter.clone();
-            wheel.insert(i * 10, Box::new(move || {
-                c.fetch_add(1, Ordering::Relaxed);
-            }));
+            wheel.insert(
+                i * 10,
+                Box::new(move || {
+                    c.fetch_add(1, Ordering::Relaxed);
+                }),
+            );
         }
 
         for _ in 0..50 {
@@ -397,9 +412,12 @@ mod tests {
         let counter = Arc::new(AtomicUsize::new(0));
         let c = counter.clone();
 
-        let timer_id = wheel.insert(10, Box::new(move || {
-            c.fetch_add(1, Ordering::Relaxed);
-        }));
+        let timer_id = wheel.insert(
+            10,
+            Box::new(move || {
+                c.fetch_add(1, Ordering::Relaxed);
+            }),
+        );
 
         wheel.cancel(timer_id);
 
@@ -419,13 +437,19 @@ mod tests {
         let mut pinned = Box::pin(future);
 
         // First poll should be pending
-        assert!(matches!(pinned.as_mut().poll(&mut cx), std::task::Poll::Pending));
+        assert!(matches!(
+            pinned.as_mut().poll(&mut cx),
+            std::task::Poll::Pending
+        ));
 
         // Wait for timer
         std::thread::sleep(Duration::from_millis(60));
 
         // Second poll should be ready
-        assert!(matches!(pinned.as_mut().poll(&mut cx), std::task::Poll::Ready(())));
+        assert!(matches!(
+            pinned.as_mut().poll(&mut cx),
+            std::task::Poll::Ready(())
+        ));
 
         let elapsed = start.elapsed();
         assert!(elapsed >= Duration::from_millis(50));

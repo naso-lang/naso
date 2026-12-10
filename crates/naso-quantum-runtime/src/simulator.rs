@@ -5,8 +5,8 @@
 
 use crate::circuit::{GateOperation, QuantumCircuit};
 use crate::execution::{ExecutionConfig, ExecutionResult, ExpectationValue};
-pub use crate::simulator::simulator::StateVectorSimulator;
 pub use crate::simulator::simulator::DDSequence;
+pub use crate::simulator::simulator::StateVectorSimulator;
 use anyhow::Result;
 use naso_gates::statevector::{Complex, Gate, StateVector};
 use serde::{Deserialize, Serialize};

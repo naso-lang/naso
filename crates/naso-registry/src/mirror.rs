@@ -9,9 +9,9 @@ use std::time::Duration;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
+use crate::RegistryError;
 use crate::models::Mirror;
 use crate::storage::PackageStorage;
-use crate::RegistryError;
 
 pub struct MirrorManager {
     storage: Arc<dyn PackageStorage>,
@@ -29,12 +29,12 @@ impl MirrorManager {
             sync_handles: RwLock::new(HashMap::new()),
         }
     }
-    
+
     pub async fn initialize(&self) -> Result<(), RegistryError> {
         let rows = sqlx::query("SELECT * FROM mirrors WHERE status != 'disabled'")
             .fetch_all(&self.pool)
             .await?;
-        
+
         let mut mirrors = self.mirrors.write().await;
         for row in rows {
             let mirror = Mirror {
@@ -45,7 +45,9 @@ impl MirrorManager {
                 status: match row.get::<String, _>("status").as_str() {
                     "active" => crate::models::MirrorStatus::Active,
                     "syncing" => crate::models::MirrorStatus::Syncing,
-                    "error" => crate::models::MirrorStatus::Error(row.get("error_message").unwrap_or_default()),
+                    "error" => crate::models::MirrorStatus::Error(
+                        row.get("error_message").unwrap_or_default(),
+                    ),
                     "disabled" => crate::models::MirrorStatus::Disabled,
                     _ => crate::models::MirrorStatus::Active,
                 },
@@ -54,21 +56,21 @@ impl MirrorManager {
             };
             mirrors.insert(mirror.id, mirror);
         }
-        
+
         // Start sync loops for active mirrors
         for mirror in mirrors.values() {
             if matches!(mirror.status, crate::models::MirrorStatus::Active) {
                 self.start_sync_loop(mirror.clone());
             }
         }
-        
+
         Ok(())
     }
-    
+
     pub async fn list_mirrors(&self) -> Vec<Mirror> {
         self.mirrors.read().await.values().cloned().collect()
     }
-    
+
     pub async fn add_mirror(&self, request: AddMirrorRequest) -> Result<Mirror, RegistryError> {
         let mirror = Mirror {
             id: Uuid::new_v4(),
@@ -79,9 +81,9 @@ impl MirrorManager {
             last_sync: None,
             bandwidth_limit: None,
         };
-        
+
         sqlx::query(
-            "INSERT INTO mirrors (id, url, region, priority, status) VALUES ($1, $2, $3, $4, $5)"
+            "INSERT INTO mirrors (id, url, region, priority, status) VALUES ($1, $2, $3, $4, $5)",
         )
         .bind(mirror.id)
         .bind(&mirror.url)
@@ -90,37 +92,38 @@ impl MirrorManager {
         .bind("active")
         .execute(&self.pool)
         .await?;
-        
+
         self.mirrors.write().await.insert(mirror.id, mirror.clone());
         self.start_sync_loop(mirror.clone());
-        
+
         Ok(mirror)
     }
-    
+
     pub async fn remove_mirror(&self, id: Uuid) -> Result<(), RegistryError> {
         sqlx::query("UPDATE mirrors SET status = 'disabled' WHERE id = $1")
             .bind(id)
             .execute(&self.pool)
             .await?;
-        
+
         self.mirrors.write().await.remove(&id);
-        
+
         if let Some(handle) = self.sync_handles.write().await.remove(&id) {
             handle.abort();
         }
-        
+
         Ok(())
     }
-    
+
     pub async fn trigger_sync(&self, package_name: &str) {
         let mirrors = self.mirrors.read().await;
         for mirror in mirrors.values() {
             if matches!(mirror.status, crate::models::MirrorStatus::Active) {
-                self.sync_package_to_mirror(mirror.clone(), package_name).await;
+                self.sync_package_to_mirror(mirror.clone(), package_name)
+                    .await;
             }
         }
     }
-    
+
     async fn sync_package_to_mirror(&self, mirror: Mirror, package_name: &str) {
         // Update mirror status to syncing
         {
@@ -129,20 +132,21 @@ impl MirrorManager {
                 m.status = crate::models::MirrorStatus::Syncing;
             }
         }
-        
+
         sqlx::query("UPDATE mirrors SET status = 'syncing' WHERE id = $1")
             .bind(mirror.id)
             .execute(&self.pool)
-            .await.ok();
-        
+            .await
+            .ok();
+
         // In a real implementation, this would:
         // 1. Fetch package data from primary storage
         // 2. Push to mirror via HTTP PUT
         // 3. Update mirror status
-        
+
         // Simulate sync
         tokio::time::sleep(Duration::from_millis(100)).await;
-        
+
         // Update mirror status back to active
         {
             let mut mirrors = self.mirrors.write().await;
@@ -151,35 +155,39 @@ impl MirrorManager {
                 m.last_sync = Some(Utc::now());
             }
         }
-        
+
         sqlx::query("UPDATE mirrors SET status = 'active', last_sync = NOW() WHERE id = $1")
             .bind(mirror.id)
             .execute(&self.pool)
-            .await.ok();
+            .await
+            .ok();
     }
-    
+
     fn start_sync_loop(&self, mirror: Mirror) {
         let storage = self.storage.clone();
         let pool = self.pool.clone();
         let mirrors = self.mirrors.clone();
         let mirror_id = mirror.id;
-        
+
         let handle = tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(300)); // 5 min
-            
+
             loop {
                 interval.tick().await;
-                
+
                 // Check if mirror still exists and is active
                 let should_continue = {
                     let mirrors_guard = mirrors.read().await;
-                    mirrors_guard.get(&mirror_id).map(|m| matches!(m.status, crate::models::MirrorStatus::Active)).unwrap_or(false)
+                    mirrors_guard
+                        .get(&mirror_id)
+                        .map(|m| matches!(m.status, crate::models::MirrorStatus::Active))
+                        .unwrap_or(false)
                 };
-                
+
                 if !should_continue {
                     break;
                 }
-                
+
                 // Sync all packages
                 match storage.list_packages(Some(1000), Some(0)).await {
                     Ok(packages) => {
@@ -194,16 +202,19 @@ impl MirrorManager {
                         if let Some(m) = mirrors_guard.get_mut(&mirror_id) {
                             m.status = crate::models::MirrorStatus::Error(e.to_string());
                         }
-                        sqlx::query("UPDATE mirrors SET status = 'error', error_message = $1 WHERE id = $2")
-                            .bind(e.to_string())
-                            .bind(mirror_id)
-                            .execute(&pool)
-                            .await.ok();
+                        sqlx::query(
+                            "UPDATE mirrors SET status = 'error', error_message = $1 WHERE id = $2",
+                        )
+                        .bind(e.to_string())
+                        .bind(mirror_id)
+                        .execute(&pool)
+                        .await
+                        .ok();
                     }
                 }
             }
         });
-        
+
         self.sync_handles.write().await.insert(mirror_id, handle);
     }
 }

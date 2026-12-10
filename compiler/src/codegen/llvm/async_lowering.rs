@@ -12,12 +12,12 @@
 //! - A central switch on state dispatches to the right continuation
 
 use crate::codegen::error::{CodegenError, CodegenResult};
-use crate::codegen::llvm::module_builder::{LLVMModuleBuilder, CalleeInfo};
+use crate::codegen::llvm::module_builder::{CalleeInfo, LLVMModuleBuilder};
 use crate::codegen::llvm::value_builder::LlvmValueBuilder;
 use crate::ir::pir_types::PirExpr;
-use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
-use inkwell::types::StructType;
 use inkwell::AddressSpace;
+use inkwell::types::StructType;
+use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
@@ -79,7 +79,7 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
             )],
             false,
         );
-        
+
         let trampoline_fn = match module.get_function(&trampoline_name) {
             Some(existing) => existing,
             None => module.add_function(
@@ -88,10 +88,10 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
                 Some(inkwell::module::Linkage::External),
             ),
         };
-        
+
         let entry_block = context.append_basic_block(trampoline_fn, "entry");
         value_builder.builder().position_at_end(entry_block);
-        
+
         let mut arg_iter = trampoline_fn.get_param_iter();
         let state_ptr = arg_iter
             .next()
@@ -102,28 +102,28 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
                 )
             })?
             .into_pointer_value();
-        
+
         let callback_func = match module.get_function("naso_tcp_accept_callback_trampoline") {
             Some(func) => func,
             None => {
                 return Err(CodegenError::instruction_with_span(
                     "naso_tcp_accept_callback_trampoline not found in FFI module",
                     crate::ast::Span::default(),
-                ))
+                ));
             }
         };
-        
+
         value_builder
             .builder()
             .build_call(callback_func, &[state_ptr.into()], "callback_bridge")
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
-        
+
         value_builder.builder().build_return(None).map_err(|e| {
             CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
         })?;
-        
+
         Ok(trampoline_fn.as_global_value().as_pointer_value())
     }
 
@@ -143,14 +143,14 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
         let prev_await_point = self.await_point;
         let prev_await_points = std::mem::take(&mut self.await_points);
         let prev_entry_block = self.entry_block;
-        
+
         let async_id = self.next_async_id;
         self.next_async_id += 1;
         self.current_async_id = Some(async_id);
         self.await_point = 0;
-        
+
         let future_new_fn = self.get_or_declare_naso_future_new(value_builder)?;
-        
+
         let future_ptr = value_builder
             .builder()
             .build_call(future_new_fn, &[], "async.future")
@@ -166,23 +166,18 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
                 )
             })?
             .into_int_value();
-        
+
         let state_machine_type = self.create_state_machine_type(value_builder)?;
         self.async_struct_types.insert(async_id, state_machine_type);
-        
+
         let state_machine_ptr = self.alloc_state_machine(value_builder, state_machine_type)?;
-        
+
         let int_type = value_builder
             .type_lowering()
             .int_type(crate::codegen::abi::IntWidth::I8);
         let state_ptr = value_builder
             .builder()
-            .build_struct_gep(
-                state_machine_type,
-                state_machine_ptr,
-                0,
-                "state_ptr",
-            )
+            .build_struct_gep(state_machine_type, state_machine_ptr, 0, "state_ptr")
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
@@ -195,15 +190,10 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
-        
+
         let future_field_ptr = value_builder
             .builder()
-            .build_struct_gep(
-                state_machine_type,
-                state_machine_ptr,
-                1,
-                "future_field_ptr",
-            )
+            .build_struct_gep(state_machine_type, state_machine_ptr, 1, "future_field_ptr")
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
@@ -226,7 +216,7 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
-        
+
         // Create async body block and branch to it
         let body_block = value_builder
             .type_lowering()
@@ -236,13 +226,16 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
             .type_lowering()
             .context()
             .append_basic_block(current_function, "async.done");
-        
-        value_builder.builder().build_unconditional_branch(body_block).map_err(|e| {
-            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
-        })?;
-        
+
+        value_builder
+            .builder()
+            .build_unconditional_branch(body_block)
+            .map_err(|e| {
+                CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+            })?;
+
         value_builder.builder().position_at_end(body_block);
-        
+
         let mut loop_stack = Vec::new();
         let mut lowerer = crate::codegen::llvm::expr_lowering::PirExprLowerer {
             value_builder,
@@ -254,16 +247,19 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
             module_builder: Some(self.module_builder),
             quantities: Some(self.quantities),
         };
-        
+
         let body_val = lowerer.build_expr(body, self.quantities)?;
-        
+
         // Branch to done block after body
-        value_builder.builder().build_unconditional_branch(done_block).map_err(|e| {
-            CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
-        })?;
-        
+        value_builder
+            .builder()
+            .build_unconditional_branch(done_block)
+            .map_err(|e| {
+                CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
+            })?;
+
         value_builder.builder().position_at_end(done_block);
-        
+
         value_builder
             .builder()
             .build_store(
@@ -273,9 +269,9 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
-        
+
         self.complete_future(future_ptr, body_val, value_builder)?;
-        
+
         let spawn_future_fn = self.get_or_declare_naso_spawn_future(value_builder)?;
         let future_ptr_val = value_builder
             .builder()
@@ -296,12 +292,12 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
-        
+
         self.current_async_id = prev_async_id;
         self.await_point = prev_await_point;
         self.await_points = prev_await_points;
         self.entry_block = prev_entry_block;
-        
+
         Ok(future_ptr.into())
     }
 
@@ -329,63 +325,57 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
             module_builder: Some(self.module_builder),
             quantities: Some(self.quantities),
         };
-        
+
         let future_ptr = lowerer.build_expr(future, self.quantities)?;
-        
+
         // future_ptr is an i64 holding a pointer value, convert to i8*
-        let i8_ptr_type = value_builder
-            .type_lowering()
-            .ptr_type(
-                value_builder.type_lowering().context().i8_type().into(),
-                AddressSpace::from(0),
-            );
+        let i8_ptr_type = value_builder.type_lowering().ptr_type(
+            value_builder.type_lowering().context().i8_type().into(),
+            AddressSpace::from(0),
+        );
         let future_ptr_val = value_builder
             .builder()
-            .build_int_to_ptr(
-                future_ptr.into_int_value(),
-                i8_ptr_type,
-                "await.future_ptr",
-            )
+            .build_int_to_ptr(future_ptr.into_int_value(), i8_ptr_type, "await.future_ptr")
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
-        
+
         let await_fn = self.get_or_declare_naso_await(value_builder)?;
         let yield_fn = self.get_or_declare_naso_yield(value_builder)?;
-        
+
         let _before_await_block = value_builder.builder().get_insert_block().unwrap();
-        
+
         let resume_block = value_builder
             .type_lowering()
             .context()
             .append_basic_block(current_function, "await.resume");
-        
+
         let current_await_point = self.await_point;
         self.await_point += 1;
-        
+
         let _ = value_builder
             .builder()
             .build_call(await_fn, &[future_ptr_val.into()], "await.poll")
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
-        
+
         let _ = value_builder
             .builder()
             .build_call(yield_fn, &[], "await.yield")
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
-        
+
         value_builder
             .builder()
             .build_unconditional_branch(resume_block)
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
-        
+
         value_builder.builder().position_at_end(resume_block);
-        
+
         let future_get_fn = self.get_or_declare_naso_future_get_result(value_builder)?;
         let result_type: inkwell::types::IntType<'ctx> = value_builder
             .type_lowering()
@@ -396,7 +386,7 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
-        
+
         let _ = value_builder
             .builder()
             .build_call(
@@ -415,19 +405,19 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
-        
+
         let loaded = value_builder
             .build_load(result_type.into(), result_ptr, "await.loaded")
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
-        
+
         self.await_points.push(AwaitPoint {
             state: current_await_point as u8,
             resume_block,
             captured_vars: Vec::new(),
         });
-        
+
         Ok(loaded)
     }
 
@@ -442,12 +432,12 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
         let ptr_type = value_builder
             .type_lowering()
             .ptr_type(int_type.into(), AddressSpace::from(0));
-        
+
         let state_machine_type = value_builder
             .type_lowering()
             .context()
             .struct_type(&[int_type.into(), ptr_type.into()], false);
-        
+
         Ok(state_machine_type)
     }
 
@@ -474,7 +464,7 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
         value_builder: &mut LlvmValueBuilder<'ctx>,
     ) -> CodegenResult<()> {
         let future_complete_fn = self.get_or_declare_naso_future_complete(value_builder)?;
-        
+
         let int_type: inkwell::types::IntType<'ctx> = value_builder
             .type_lowering()
             .int_type(crate::codegen::abi::IntWidth::I64);
@@ -482,21 +472,21 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
             BasicValueEnum::IntValue(v) => v,
             _ => int_type.const_int(0, false),
         };
-        
+
         let buf_ptr = value_builder
             .builder()
             .build_alloca(int_type, "future.complete.buf")
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
-        
+
         value_builder
             .builder()
             .build_store(buf_ptr, int_val)
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
-        
+
         let _ = value_builder
             .builder()
             .build_call(
@@ -527,7 +517,7 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
             .map_err(|e| {
                 CodegenError::instruction_with_span(e.to_string(), crate::ast::Span::default())
             })?;
-        
+
         Ok(())
     }
 
@@ -559,9 +549,9 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
             .ptr_type(int_type.into(), AddressSpace::from(0));
         let fn_type = int_type.fn_type(
             &[
-                int_type.into(),           // listener_fd
-                ptr_type.into(),           // out_ptr
-                ptr_type.into(),           // callback (function pointer as *u8)
+                int_type.into(), // listener_fd
+                ptr_type.into(), // out_ptr
+                ptr_type.into(), // callback (function pointer as *u8)
             ],
             false,
         );
@@ -584,10 +574,10 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
             .ptr_type(i8_type.into(), AddressSpace::from(0));
         let fn_type = int_type.fn_type(
             &[
-                int_type.into(),           // fd
-                i8_ptr_type.into(),        // buf_ptr
-                int_type.into(),           // len
-                i8_ptr_type.into(),        // callback (function pointer as *u8)
+                int_type.into(),    // fd
+                i8_ptr_type.into(), // buf_ptr
+                int_type.into(),    // len
+                i8_ptr_type.into(), // callback (function pointer as *u8)
             ],
             false,
         );
@@ -610,10 +600,10 @@ impl<'ctx, 'm> AsyncLowerer<'ctx, 'm> {
             .ptr_type(i8_type.into(), AddressSpace::from(0));
         let fn_type = int_type.fn_type(
             &[
-                int_type.into(),           // fd
-                i8_ptr_type.into(),        // buf_ptr
-                int_type.into(),           // len
-                i8_ptr_type.into(),        // callback (function pointer as *u8)
+                int_type.into(),    // fd
+                i8_ptr_type.into(), // buf_ptr
+                int_type.into(),    // len
+                i8_ptr_type.into(), // callback (function pointer as *u8)
             ],
             false,
         );

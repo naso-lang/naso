@@ -47,7 +47,10 @@ impl Default for ExecutionConfig {
 
 impl ExecutionConfig {
     pub fn new(shots: usize) -> Self {
-        Self { shots, ..Default::default() }
+        Self {
+            shots,
+            ..Default::default()
+        }
     }
 
     pub fn with_seed(mut self, seed: u64) -> Self {

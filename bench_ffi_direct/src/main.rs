@@ -8,7 +8,7 @@ fn main() {
     let _ = naso_async_init_new();
     // Give epoll thread time to start and enter epoll_wait
     std::thread::sleep(std::time::Duration::from_millis(100));
-    
+
     let addr = "0.0.0.0:8094";
     let bind_fd = naso_tcp_bind_reuseport(addr.as_ptr(), addr.len());
     if bind_fd == 0 {
@@ -17,7 +17,7 @@ fn main() {
     }
     let fd = bind_fd;
     println!("Server listening on {} (fd={})", addr, fd);
-    
+
     let http_response = b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nHello, World!";
 
     let running = Arc::new(AtomicBool::new(true));
@@ -33,29 +33,34 @@ fn main() {
     let handle = thread::spawn(move || {
         let mut read_buf = [0u8; 1024];
         println!("Worker {} started", worker_id);
-        
+
         while running_worker.load(Ordering::Relaxed) {
             // Always yield to process I/O completions (this is the hot path!)
             naso_yield_new();
-            
+
             // Try to get a connection to process
             let client_fd = {
                 let mut queue = conn_queue_worker.lock().unwrap();
                 queue.pop()
             };
-            
+
             if let Some(client_fd) = client_fd {
                 // Start async read
                 naso_read_async_new(client_fd, read_buf.as_mut_ptr(), 1024, client_fd as u64);
-                
+
                 // Loop until read completes
                 loop {
                     naso_yield_new();
                     let bytes_read = naso_check_read_completion_new(client_fd);
                     if bytes_read > 0 {
                         // Start async write
-                        naso_write_async_new(client_fd, http_response.as_ptr() as *mut u8, http_response.len(), client_fd as u64);
-                        
+                        naso_write_async_new(
+                            client_fd,
+                            http_response.as_ptr() as *mut u8,
+                            http_response.len(),
+                            client_fd as u64,
+                        );
+
                         // Loop until write completes
                         loop {
                             naso_yield_new();
@@ -105,7 +110,8 @@ fn main() {
     ctrlc::set_handler(move || {
         println!("Shutting down...");
         running.store(false, Ordering::Relaxed);
-    }).expect("Error setting Ctrl-C handler");
+    })
+    .expect("Error setting Ctrl-C handler");
 
     // Wait for all workers
     for handle in handles {

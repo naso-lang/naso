@@ -10,20 +10,38 @@ pub fn init_metrics() {
     METRICS_INIT.get_or_init(|| {
         // Register metrics
         register_counter!("naso_registry_requests_total", "Total number of requests");
-        register_counter!("naso_registry_publish_total", "Total number of packages published");
-        register_counter!("naso_registry_download_total", "Total number of package downloads");
+        register_counter!(
+            "naso_registry_publish_total",
+            "Total number of packages published"
+        );
+        register_counter!(
+            "naso_registry_download_total",
+            "Total number of package downloads"
+        );
         register_counter!("naso_registry_errors_total", "Total number of errors");
-        register_counter!("naso_registry_auth_failures_total", "Total number of authentication failures");
-        
+        register_counter!(
+            "naso_registry_auth_failures_total",
+            "Total number of authentication failures"
+        );
+
         register_gauge!("naso_registry_packages_total", "Total number of packages");
-        register_gauge!("naso_registry_versions_total", "Total number of package versions");
+        register_gauge!(
+            "naso_registry_versions_total",
+            "Total number of package versions"
+        );
         register_gauge!("naso_registry_storage_bytes", "Total storage used in bytes");
         register_gauge!("naso_registry_active_mirrors", "Number of active mirrors");
-        
-        register_histogram!("naso_registry_request_duration_seconds", "Request duration in seconds");
+
+        register_histogram!(
+            "naso_registry_request_duration_seconds",
+            "Request duration in seconds"
+        );
         register_histogram!("naso_registry_package_size_bytes", "Package size in bytes");
-        register_histogram!("naso_registry_resolve_duration_seconds", "Dependency resolution duration in seconds");
-        
+        register_histogram!(
+            "naso_registry_resolve_duration_seconds",
+            "Dependency resolution duration in seconds"
+        );
+
         // Initialize Prometheus exporter
         let _ = PrometheusBuilder::new()
             .with_http_listener(([0, 0, 0, 0], 9090).into())
@@ -80,7 +98,7 @@ impl MetricsRegistry {
         init_metrics();
         Self
     }
-    
+
     pub fn render(&self) -> String {
         // In a real implementation, this would use the Prometheus encoder
         // For now, return a placeholder

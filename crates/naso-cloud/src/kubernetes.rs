@@ -21,10 +21,12 @@ impl K8sConfig {
     pub fn in_cluster() -> Result<Self> {
         let token = std::fs::read_to_string("/var/run/secrets/kubernetes.io/serviceaccount/token")
             .map_err(|e| CloudError::K8sConfigNotFound(e.to_string()))?;
-        let ca_cert = std::fs::read_to_string("/var/run/secrets/kubernetes.io/serviceaccount/ca.crt")
-            .map_err(|e| CloudError::K8sConfigNotFound(e.to_string()))?;
-        let namespace = std::fs::read_to_string("/var/run/secrets/kubernetes.io/serviceaccount/namespace")
-            .unwrap_or_else(|_| "default".into());
+        let ca_cert =
+            std::fs::read_to_string("/var/run/secrets/kubernetes.io/serviceaccount/ca.crt")
+                .map_err(|e| CloudError::K8sConfigNotFound(e.to_string()))?;
+        let namespace =
+            std::fs::read_to_string("/var/run/secrets/kubernetes.io/serviceaccount/namespace")
+                .unwrap_or_else(|_| "default".into());
 
         Ok(K8sConfig {
             api_server: Some("https://kubernetes.default.svc".into()),
@@ -37,7 +39,9 @@ impl K8sConfig {
     }
 
     pub fn from_kubeconfig(_path: &str) -> Result<Self> {
-        Err(CloudError::NotImplemented("Kubeconfig parsing not implemented".into()))
+        Err(CloudError::NotImplemented(
+            "Kubeconfig parsing not implemented".into(),
+        ))
     }
 
     pub fn api_server(mut self, server: &str) -> Self {
@@ -88,23 +92,41 @@ impl K8sClient {
 
     pub async fn pod_info(&self) -> Result<PodInfo> {
         let namespace = self.config.namespace.as_deref().unwrap_or("default");
-        let url = format!("{}/api/v1/namespaces/{}/pods", 
-            self.config.api_server.as_deref().unwrap_or("https://kubernetes.default.svc"), 
-            namespace);
+        let url = format!(
+            "{}/api/v1/namespaces/{}/pods",
+            self.config
+                .api_server
+                .as_deref()
+                .unwrap_or("https://kubernetes.default.svc"),
+            namespace
+        );
 
         let response = self.request(reqwest::Method::GET, &url).await?;
         let pod_list: PodList = response.json().await?;
 
         // Return first pod (in practice, would filter by current pod)
-        pod_list.items.into_iter().next()
+        pod_list
+            .items
+            .into_iter()
+            .next()
             .ok_or_else(|| CloudError::K8sRequestFailed("No pods found".into()))
     }
 
-    pub async fn discover_service(&self, name: &str, namespace: Option<&str>) -> Result<ServiceEndpoints> {
+    pub async fn discover_service(
+        &self,
+        name: &str,
+        namespace: Option<&str>,
+    ) -> Result<ServiceEndpoints> {
         let ns = namespace.unwrap_or(self.config.namespace.as_deref().unwrap_or("default"));
-        let url = format!("{}/api/v1/namespaces/{}/endpoints/{}", 
-            self.config.api_server.as_deref().unwrap_or("https://kubernetes.default.svc"), 
-            ns, name);
+        let url = format!(
+            "{}/api/v1/namespaces/{}/endpoints/{}",
+            self.config
+                .api_server
+                .as_deref()
+                .unwrap_or("https://kubernetes.default.svc"),
+            ns,
+            name
+        );
 
         let response = self.request(reqwest::Method::GET, &url).await?;
         let endpoints: Endpoints = response.json().await?;
@@ -114,9 +136,15 @@ impl K8sClient {
 
     pub async fn get_configmap(&self, name: &str, namespace: Option<&str>) -> Result<ConfigMap> {
         let ns = namespace.unwrap_or(self.config.namespace.as_deref().unwrap_or("default"));
-        let url = format!("{}/api/v1/namespaces/{}/configmaps/{}", 
-            self.config.api_server.as_deref().unwrap_or("https://kubernetes.default.svc"), 
-            ns, name);
+        let url = format!(
+            "{}/api/v1/namespaces/{}/configmaps/{}",
+            self.config
+                .api_server
+                .as_deref()
+                .unwrap_or("https://kubernetes.default.svc"),
+            ns,
+            name
+        );
 
         let response = self.request(reqwest::Method::GET, &url).await?;
         let cm: K8sConfigMap = response.json().await?;
@@ -126,9 +154,15 @@ impl K8sClient {
 
     pub async fn get_secret(&self, name: &str, namespace: Option<&str>) -> Result<Secret> {
         let ns = namespace.unwrap_or(self.config.namespace.as_deref().unwrap_or("default"));
-        let url = format!("{}/api/v1/namespaces/{}/secrets/{}", 
-            self.config.api_server.as_deref().unwrap_or("https://kubernetes.default.svc"), 
-            ns, name);
+        let url = format!(
+            "{}/api/v1/namespaces/{}/secrets/{}",
+            self.config
+                .api_server
+                .as_deref()
+                .unwrap_or("https://kubernetes.default.svc"),
+            ns,
+            name
+        );
 
         let response = self.request(reqwest::Method::GET, &url).await?;
         let secret: K8sSecret = response.json().await?;
@@ -136,12 +170,23 @@ impl K8sClient {
         Ok(secret.into())
     }
 
-    pub async fn leader_election(&self, lock_name: &str, identity: &str, ttl_secs: u32) -> Result<LeaderLock> {
+    pub async fn leader_election(
+        &self,
+        lock_name: &str,
+        identity: &str,
+        ttl_secs: u32,
+    ) -> Result<LeaderLock> {
         // Create or acquire lease for leader election
         let namespace = self.config.namespace.as_deref().unwrap_or("default");
-        let url = format!("{}/apis/coordination.k8s.io/v1/namespaces/{}/leases/{}", 
-            self.config.api_server.as_deref().unwrap_or("https://kubernetes.default.svc"), 
-            namespace, lock_name);
+        let url = format!(
+            "{}/apis/coordination.k8s.io/v1/namespaces/{}/leases/{}",
+            self.config
+                .api_server
+                .as_deref()
+                .unwrap_or("https://kubernetes.default.svc"),
+            namespace,
+            lock_name
+        );
 
         let lease = Lease {
             metadata: LeaseMetadata {
@@ -155,7 +200,8 @@ impl K8sClient {
             },
         };
 
-        let response = self.client
+        let response = self
+            .client
             .put(&url)
             .bearer_auth(self.config.token.as_deref().unwrap_or(""))
             .json(&lease)
@@ -170,12 +216,16 @@ impl K8sClient {
                 ttl_secs,
             })
         } else {
-            Err(CloudError::LeaderElectionFailed(format!("Status: {}", response.status())))
+            Err(CloudError::LeaderElectionFailed(format!(
+                "Status: {}",
+                response.status()
+            )))
         }
     }
 
     async fn request(&self, method: reqwest::Method, url: &str) -> Result<reqwest::Response> {
-        let response = self.client
+        let response = self
+            .client
             .request(method, url)
             .bearer_auth(self.config.token.as_deref().unwrap_or(""))
             .send()
@@ -184,7 +234,10 @@ impl K8sClient {
         if response.status().is_success() {
             Ok(response)
         } else {
-            Err(CloudError::K8sRequestFailed(format!("Status: {}", response.status())))
+            Err(CloudError::K8sRequestFailed(format!(
+                "Status: {}",
+                response.status()
+            )))
         }
     }
 }
@@ -354,7 +407,9 @@ impl From<K8sConfigMap> for ConfigMap {
             name: cm.metadata.name,
             namespace: cm.metadata.namespace.unwrap_or_default(),
             data: cm.data.unwrap_or_default(),
-            binary_data: cm.binary_data.unwrap_or_default()
+            binary_data: cm
+                .binary_data
+                .unwrap_or_default()
                 .into_iter()
                 .map(|(k, v)| (k, base64::decode(v).unwrap_or_default()))
                 .collect(),
@@ -395,7 +450,9 @@ impl From<K8sSecret> for Secret {
         Secret {
             name: s.metadata.name,
             namespace: s.metadata.namespace.unwrap_or_default(),
-            data: s.data.unwrap_or_default()
+            data: s
+                .data
+                .unwrap_or_default()
                 .into_iter()
                 .map(|(k, v)| (k, base64::decode(v).unwrap_or_default()))
                 .collect(),
@@ -444,25 +501,39 @@ pub struct LeaderLock {
 
 impl LeaderLock {
     pub async fn renew(&self) -> Result<()> {
-        self.client.leader_election(&self.lock_name, &self.identity, self.ttl_secs).await?;
+        self.client
+            .leader_election(&self.lock_name, &self.identity, self.ttl_secs)
+            .await?;
         Ok(())
     }
 
     pub async fn resign(&self) -> Result<()> {
         // Delete the lease
         let namespace = self.client.config.namespace.as_deref().unwrap_or("default");
-        let url = format!("{}/apis/coordination.k8s.io/v1/namespaces/{}/leases/{}", 
-            self.client.config.api_server.as_deref().unwrap_or("https://kubernetes.default.svc"), 
-            namespace, self.lock_name);
+        let url = format!(
+            "{}/apis/coordination.k8s.io/v1/namespaces/{}/leases/{}",
+            self.client
+                .config
+                .api_server
+                .as_deref()
+                .unwrap_or("https://kubernetes.default.svc"),
+            namespace,
+            self.lock_name
+        );
 
-        let response = self.client.client
+        let response = self
+            .client
+            .client
             .delete(&url)
             .bearer_auth(self.client.config.token.as_deref().unwrap_or(""))
             .send()
             .await?;
 
         if !response.status().is_success() && response.status() != 404 {
-            return Err(CloudError::LeaderElectionFailed(format!("Status: {}", response.status())));
+            return Err(CloudError::LeaderElectionFailed(format!(
+                "Status: {}",
+                response.status()
+            )));
         }
         Ok(())
     }

@@ -27,23 +27,28 @@ jobs:
       - name: Run clippy (core crates only)
         run: cargo clippy --workspace --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework -- -D warnings
 
-  # Build on Linux with LLVM 14
+  # Build on Linux with LLVM 15
   build-linux:
     name: Build Linux
     runs-on: ubuntu-latest
+    container: ubuntu:22.04
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Install LLVM 14
+      - name: Install Rust
         run: |
+          apt-get update && apt-get install -y rustc cargo
+      - name: Install LLVM 15
+        run: |
+          apt-get update && apt-get install -y wget gpg software-properties-common
           wget -q https://apt.llvm.org/llvm.sh
           chmod +x llvm.sh
-          sudo ./llvm.sh 14
-          sudo apt-get update
-          sudo apt-get install -y libpolly-14-dev
-          echo "LLVM_SYS_140_PREFIX=/usr/lib/llvm-14" >> $GITHUB_ENV
-          echo "LLVM_CONFIG=/usr/bin/llvm-config-14" >> $GITHUB_ENV
+          ./llvm.sh 15
+          apt-get update
+          apt-get install -y libpolly-15-dev
+          echo "LLVM_SYS_150_PREFIX=/usr/lib/llvm-15" >> $GITHUB_ENV
+          echo "LLVM_CONFIG=/usr/bin/llvm-config-15" >> $GITHUB_ENV
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
       - name: Build core crates
         run: cargo build --workspace --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework
       - name: Build release
@@ -64,20 +69,25 @@ jobs:
   test-linux:
     name: Test Linux
     runs-on: ubuntu-latest
+    container: ubuntu:22.04
     needs: build-linux
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Install LLVM 14
+      - name: Install Rust
         run: |
+          apt-get update && apt-get install -y rustc cargo
+      - name: Install LLVM 15
+        run: |
+          apt-get update && apt-get install -y wget gpg software-properties-common
           wget -q https://apt.llvm.org/llvm.sh
           chmod +x llvm.sh
-          sudo ./llvm.sh 14
-          sudo apt-get update
-          sudo apt-get install -y libpolly-14-dev
-          echo "LLVM_SYS_140_PREFIX=/usr/lib/llvm-14" >> $GITHUB_ENV
-          echo "LLVM_CONFIG=/usr/bin/llvm-config-14" >> $GITHUB_ENV
+          ./llvm.sh 15
+          apt-get update
+          apt-get install -y libpolly-15-dev
+          echo "LLVM_SYS_150_PREFIX=/usr/lib/llvm-15" >> $GITHUB_ENV
+          echo "LLVM_CONFIG=/usr/bin/llvm-config-15" >> $GITHUB_ENV
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
       - name: Run tests
         run: cargo test --workspace --exclude naso-registry --exclude naso-web-framework --exclude naso-msvc-backend --exclude naso-gcc-backend --exclude bench_runner --exclude naso-embedded-framework --exclude naso-ml-framework

@@ -10,7 +10,7 @@ description = "GCC backend for Naso compiler - enables GCC code generation"
 naso-compiler = { path = "../../compiler" }
 thiserror = "2.0"
 serde = { version = "1.0", features = ["derive"] }
-inkwell = { version = "0.11", features = ["llvm14-0"], optional = true }
+inkwell = { version = "0.11", features = ["llvm15-0"], optional = true }
 
 [features]
 default = ["llvm-ir"]

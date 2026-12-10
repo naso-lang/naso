@@ -7,19 +7,23 @@ on:
 jobs:
   bench:
     runs-on: ubuntu-latest
+    container: ubuntu:22.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust
+        run: |
+          apt-get update && apt-get install -y rustc cargo
       - name: Install LLVM and dependencies
         run: |
+          apt-get update && apt-get install -y wget gpg software-properties-common
           wget -q https://apt.llvm.org/llvm.sh
           chmod +x llvm.sh
-          sudo ./llvm.sh 14
-          sudo apt-get update
-          sudo apt-get install -y libpolly-14-dev liburing-dev
-          echo "LLVM_SYS_140_PREFIX=/usr/lib/llvm-14" >> $GITHUB_ENV
-          echo "LLVM_CONFIG=/usr/bin/llvm-config-14" >> $GITHUB_ENV
+          ./llvm.sh 15
+          apt-get update
+          apt-get install -y libpolly-15-dev liburing-dev
+          echo "LLVM_SYS_150_PREFIX=/usr/lib/llvm-15" >> $GITHUB_ENV
+          echo "LLVM_CONFIG=/usr/bin/llvm-config-15" >> $GITHUB_ENV
       - name: Cache cargo
         uses: actions/cache@v4
         with:
@@ -41,7 +45,7 @@ jobs:
           echo $! > /tmp/naso.pid
           sleep 3
       - name: Install wrk
-        run: sudo apt-get install -y wrk
+        run: apt-get update && apt-get install -y wrk
       - name: Run wrk benchmark (local)
         run: |
           wrk -t4 -c100 -d10s http://localhost:8096/plaintext

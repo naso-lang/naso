@@ -513,7 +513,7 @@ jobs:
       - name: Clippy with the llvm feature
         run: |
           cargo clippy --features llvm \
-            --package stdlib \
+            --package naso_std \
             --package naso-lsp \
             --package naso-gates \
             --package nasoc-wasm \

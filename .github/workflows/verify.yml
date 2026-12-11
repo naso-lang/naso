@@ -210,8 +210,8 @@ jobs:
       # invoke, so they do not silently fall back to a different major version.
       - name: Expose unversioned llc/clang for the execution harness
         run: |
-          sudo ln -sf /usr/lib/llvm-17/bin/llc /usr/local/bin/llc
-          sudo ln -sf /usr/bin/clang-17 /usr/local/bin/clang
+          ln -sf /usr/lib/llvm-17/bin/llc /usr/local/bin/llc
+          ln -sf /usr/bin/clang-17 /usr/local/bin/clang
           llc --version | head -2
           clang --version | head -1
 

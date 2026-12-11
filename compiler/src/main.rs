@@ -1,6 +1,6 @@
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use naso_compiler::lexer::Lexer;
 use naso_compiler::parser::parse_program;
@@ -671,12 +671,10 @@ fn run_test(args: &[String]) {
     use std::process::Command;
 
     let mut test_file = None;
-    let mut verbose = false;
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "-v" | "--verbose" => verbose = true,
             arg if arg.starts_with('-') => {
                 eprintln!("Unknown option: {arg}");
                 std::process::exit(1);

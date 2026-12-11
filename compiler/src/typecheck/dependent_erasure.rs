@@ -4,7 +4,7 @@
 //! optionally generating runtime checks for verified properties.
 //! Supports 4 erasure modes: EraseAll, EraseIrrelevant, RuntimeCheck, Hybrid.
 
-use crate::ast::{Attribute, AttributeArg, Literal, Type};
+use crate::ast::{Attribute, AttributeArg, Ident, Literal, Quantity, Span, Type};
 use std::collections::HashMap;
 
 /// Erasure mode for dependent types

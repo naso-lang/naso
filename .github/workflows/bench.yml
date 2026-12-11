@@ -30,11 +30,11 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       - name: Build Naso compiler
-        run: cargo build --release --bin naso-compiler --features llvm
+        run: cargo build --release --bin naso --features llvm
       - name: Build Naso FFI and bench_ffi_direct
         run: |
           mkdir -p /tmp/cargo-target/release
-          cp target/release/naso-compiler /tmp/cargo-target/release/
+          cp target/release/naso /tmp/cargo-target/release/
           cargo build --release -p naso-ffi -p bench_ffi_direct --features "io-uring naso-async-runtime-ffi"
       - name: Start Naso sync server (bench_sync2 on port 8096)
         run: |

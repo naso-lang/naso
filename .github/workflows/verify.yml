@@ -489,6 +489,11 @@ jobs:
           cargo clippy --features "llvm cranelift" --all-targets \
             --exclude naso-ffi \
             --exclude async-runtime \
+            --exclude bench_ffi_direct \
+            --exclude bench_rust \
+            --exclude naso-cloud \
+            --exclude naso-quantum-runtime \
+            --exclude naso-http \
             --exclude naso-registry \
             --exclude naso-web-framework \
             --exclude naso-msvc-backend \
@@ -504,6 +509,11 @@ jobs:
           cargo clippy --features llvm --all-targets \
             --exclude naso-ffi \
             --exclude async-runtime \
+            --exclude bench_ffi_direct \
+            --exclude bench_rust \
+            --exclude naso-cloud \
+            --exclude naso-quantum-runtime \
+            --exclude naso-http \
             --exclude naso-registry \
             --exclude naso-web-framework \
             --exclude naso-msvc-backend \

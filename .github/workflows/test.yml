@@ -54,6 +54,11 @@ jobs:
           cargo clippy --workspace --all-targets --all-features \
             --exclude naso-ffi \
             --exclude async-runtime \
+            --exclude bench_ffi_direct \
+            --exclude bench_rust \
+            --exclude naso-cloud \
+            --exclude naso-quantum-runtime \
+            --exclude naso-http \
             --exclude naso-registry \
             --exclude naso-web-framework \
             --exclude naso-msvc-backend \

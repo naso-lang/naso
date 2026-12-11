@@ -52,7 +52,7 @@ fn main() {
             run_pkg_command(&args[2..]);
         }
         "ci" => {
-            run_ci_command(&args[2..]);
+            let _ = run_ci_command(&args[2..]);
         }
         _ => {
             eprintln!("Unknown command: {command}");
@@ -1627,24 +1627,20 @@ fn run_pkg_command(args: &[String]) {
 
             for (name, version) in &deps {
                 let version_str = version.as_str().unwrap_or("*");
-                lockfile.push_str(&format!("[[package]]\n"));
+                lockfile.push_str("[[package]]\n");
                 lockfile.push_str(&format!("name = \"{}\"\n", name));
                 lockfile.push_str(&format!("version = \"{}\"\n", version_str));
-                lockfile.push_str(&format!(
-                    "source = \"registry+https://crates.naso-lang.org\"\n"
-                ));
-                lockfile.push_str(&format!("dependencies = []\n\n"));
+                lockfile.push_str("source = \"registry+https://crates.naso-lang.org\"\n");
+                lockfile.push_str("dependencies = []\n\n");
             }
 
             for (name, version) in &dev_deps {
                 let version_str = version.as_str().unwrap_or("*");
-                lockfile.push_str(&format!("[[package]]\n"));
+                lockfile.push_str("[[package]]\n");
                 lockfile.push_str(&format!("name = \"{}\"\n", name));
                 lockfile.push_str(&format!("version = \"{}\"\n", version_str));
-                lockfile.push_str(&format!(
-                    "source = \"registry+https://crates.naso-lang.org\"\n"
-                ));
-                lockfile.push_str(&format!("dependencies = []\n\n"));
+                lockfile.push_str("source = \"registry+https://crates.naso-lang.org\"\n");
+                lockfile.push_str("dependencies = []\n\n");
             }
 
             fs::write("naso.lock", lockfile).unwrap_or_else(|e| {
@@ -1807,7 +1803,7 @@ fn run_ci_command(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn create_github_actions(project_root: &PathBuf) -> Result<(), String> {
+fn create_github_actions(project_root: &Path) -> Result<(), String> {
     use std::fs;
 
     let workflows_dir = project_root.join(".github").join("workflows");
@@ -2005,7 +2001,7 @@ jobs:
     Ok(())
 }
 
-fn create_gitlab_ci(project_root: &PathBuf) -> Result<(), String> {
+fn create_gitlab_ci(project_root: &Path) -> Result<(), String> {
     use std::fs;
 
     let gitlab_ci = r#"# Naso GitLab CI Configuration

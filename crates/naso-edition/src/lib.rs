@@ -439,17 +439,17 @@ impl MigrationTool {
                 .map_err(|e: toml::de::Error| EditionError::ConfigError(e.to_string()))?;
 
             // Update edition field
-            if let Some(package) = cargo.get_mut("package") {
-                if let Some(edition_field) = package.get_mut("edition") {
-                    *edition_field = toml::Value::String(to.to_string());
-                    report.changes.push(MigrationChange {
-                        file: "Cargo.toml".to_string(),
-                        change_type: ChangeType::EditionUpdate,
-                        description: format!("Updated edition from {} to {}", from, to),
-                        old_value: Some(from.to_string()),
-                        new_value: Some(to.to_string()),
-                    });
-                }
+            if let Some(package) = cargo.get_mut("package")
+                && let Some(edition_field) = package.get_mut("edition")
+            {
+                *edition_field = toml::Value::String(to.to_string());
+                report.changes.push(MigrationChange {
+                    file: "Cargo.toml".to_string(),
+                    change_type: ChangeType::EditionUpdate,
+                    description: format!("Updated edition from {} to {}", from, to),
+                    old_value: Some(from.to_string()),
+                    new_value: Some(to.to_string()),
+                });
             }
 
             // Handle feature migrations
@@ -476,36 +476,34 @@ impl MigrationTool {
     ) -> Result<(), EditionError> {
         // Check for deprecated features
         for dep in &from.deprecated {
-            if let Some(features) = cargo.get_mut("features") {
-                if let Some(table) = features.as_table_mut() {
-                    if table.remove(dep).is_some() {
-                        report.changes.push(MigrationChange {
-                            file: "Cargo.toml".to_string(),
-                            change_type: ChangeType::FeatureRemoved,
-                            description: format!("Removed deprecated feature: {}", dep),
-                            old_value: Some(dep.clone()),
-                            new_value: None,
-                        });
-                        report.warnings.push(format!(
-                            "Feature '{}' was deprecated in edition {}",
-                            dep, to.year
-                        ));
-                    }
-                }
+            if let Some(features) = cargo.get_mut("features")
+                && let Some(table) = features.as_table_mut()
+                && table.remove(dep).is_some()
+            {
+                report.changes.push(MigrationChange {
+                    file: "Cargo.toml".to_string(),
+                    change_type: ChangeType::FeatureRemoved,
+                    description: format!("Removed deprecated feature: {}", dep),
+                    old_value: Some(dep.clone()),
+                    new_value: None,
+                });
+                report.warnings.push(format!(
+                    "Feature '{}' was deprecated in edition {}",
+                    dep, to.year
+                ));
             }
         }
 
         // Check for removed features
         for removed in &from.removed {
-            if let Some(features) = cargo.get_mut("features") {
-                if let Some(table) = features.as_table_mut() {
-                    if table.remove(removed).is_some() {
-                        report.errors.push(format!(
-                            "Feature '{}' was removed in edition {}",
-                            removed, to.year
-                        ));
-                    }
-                }
+            if let Some(features) = cargo.get_mut("features")
+                && let Some(table) = features.as_table_mut()
+                && table.remove(removed).is_some()
+            {
+                report.errors.push(format!(
+                    "Feature '{}' was removed in edition {}",
+                    removed, to.year
+                ));
             }
         }
 
@@ -525,7 +523,7 @@ impl MigrationTool {
             if entry
                 .path()
                 .extension()
-                .map_or(false, |ext| ext == "naso" || ext == "rs")
+                .is_some_and(|ext| ext == "naso" || ext == "rs")
             {
                 let content = std::fs::read_to_string(entry.path())?;
                 let mut new_content = content.clone();
@@ -804,10 +802,10 @@ impl EditionCli {
                 if cargo_toml.exists() {
                     let content = std::fs::read_to_string(cargo_toml)?;
                     let cargo: toml::Value = content.parse()?;
-                    if let Some(package) = cargo.get("package") {
-                        if let Some(edition) = package.get("edition") {
-                            println!("Crate edition: {}", edition);
-                        }
+                    if let Some(package) = cargo.get("package")
+                        && let Some(edition) = package.get("edition")
+                    {
+                        println!("Crate edition: {}", edition);
                     }
                 }
             }

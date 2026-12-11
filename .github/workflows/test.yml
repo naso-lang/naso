@@ -59,6 +59,8 @@ jobs:
             --exclude naso-cloud \
             --exclude naso-quantum-runtime \
             --exclude naso-http \
+            --exclude naso-lsp \
+            --exclude naso-verify \
             --exclude naso-registry \
             --exclude naso-web-framework \
             --exclude naso-msvc-backend \

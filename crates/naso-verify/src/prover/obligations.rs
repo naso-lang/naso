@@ -325,7 +325,7 @@ fn walk_expr_for_calls(expr: &Expr, out: &mut Vec<(String, Vec<Expr>, Span)>) {
         EK::Loop(body) => {
             // Loop body is a Block - walk its statements and tail expression
             for stmt in &body.stmts {
-                collect_calls(&[stmt.clone()], out);
+                collect_calls(std::slice::from_ref(stmt), out);
             }
             if let Some(tail) = &body.expr {
                 walk_expr_for_calls(tail, out);
@@ -334,7 +334,7 @@ fn walk_expr_for_calls(expr: &Expr, out: &mut Vec<(String, Vec<Expr>, Span)>) {
         EK::Async(block) => {
             // Async block is a Block - walk its statements and tail expression
             for stmt in &block.stmts {
-                collect_calls(&[stmt.clone()], out);
+                collect_calls(std::slice::from_ref(stmt), out);
             }
             if let Some(tail) = &block.expr {
                 walk_expr_for_calls(tail, out);

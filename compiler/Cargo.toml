@@ -70,5 +70,5 @@ proptest = "1"
 naga = { version = "25", features = ["wgsl-in"] }
 
 # [[bin]]
-# name = "naso"
-# path = "src/main.rs"
+name = "naso"
+path = "src/main.rs"

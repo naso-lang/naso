@@ -870,14 +870,13 @@ fn find_test_files(dir: &PathBuf) -> Vec<PathBuf> {
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_file() {
-                if let Some(ext) = path.extension() {
-                    if ext == "naso" {
-                        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                        if name.contains("test") || name.ends_with("_test") {
-                            files.push(path);
-                        }
-                    }
+            if path.is_file()
+                && let Some(ext) = path.extension()
+                && ext == "naso"
+            {
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if name.contains("test") || name.ends_with("_test") {
+                    files.push(path);
                 }
             }
         }
@@ -885,17 +884,16 @@ fn find_test_files(dir: &PathBuf) -> Vec<PathBuf> {
 
     // Also check tests/ subdirectory
     let tests_dir = dir.join("tests");
-    if tests_dir.is_dir() {
-        if let Ok(entries) = fs::read_dir(&tests_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_file() {
-                    if let Some(ext) = path.extension() {
-                        if ext == "naso" {
-                            files.push(path);
-                        }
-                    }
-                }
+    if tests_dir.is_dir()
+        && let Ok(entries) = fs::read_dir(&tests_dir)
+    {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file()
+                && let Some(ext) = path.extension()
+                && ext == "naso"
+            {
+                files.push(path);
             }
         }
     }

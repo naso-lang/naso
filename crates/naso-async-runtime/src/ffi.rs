@@ -296,7 +296,12 @@ pub extern "C" fn naso_register_buffer_v2(buf_ptr: *mut u8, len: usize) -> u32 {
 /// Get a mutable buffer slice by index
 ///
 /// Returns pointer to buffer data, or null if invalid index.
-#[unsafe(no_mangle)]
+///
+/// # Safety
+///
+/// The caller must ensure `out_len` is either null or a valid pointer to a `usize`
+/// that can be written to. The returned pointer is valid only while the buffer
+/// remains in the buffer pool and is not freed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn naso_get_buffer_mut_v2(buf_idx: u32, out_len: *mut usize) -> *mut u8 {
     if let Some(slice) = get_buffer_mut(buf_idx) {

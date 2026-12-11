@@ -10,13 +10,12 @@ use std::collections::HashMap;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
 
 use libc::{
-    EAGAIN, ECONNRESET, EFD_CLOEXEC, EFD_NONBLOCK, EPOLL_CLOEXEC, EPOLL_CTL_ADD, EPOLL_CTL_DEL,
-    EPOLL_CTL_MOD, EPOLLET, EPOLLIN, EPOLLOUT, EWOULDBLOCK, F_GETFL, F_SETFL, O_NONBLOCK, accept,
+    EAGAIN, EFD_CLOEXEC, EFD_NONBLOCK, EPOLL_CLOEXEC, EPOLL_CTL_ADD, EPOLL_CTL_DEL,
+    EPOLL_CTL_MOD, EPOLLET, EPOLLIN, EPOLLOUT, EWOULDBLOCK, F_GETFL, F_SETFL, O_NONBLOCK,
     c_int, c_void, epoll_create1, epoll_ctl, epoll_event, epoll_wait, eventfd, fcntl, read,
-    sockaddr, socklen_t, write,
+    socklen_t, write,
 };
 
 use crate::completion_queue::CompletionQueue;
@@ -312,7 +311,7 @@ fn epoll_thread_loop(
         // 2. Handle events
         for (i, event) in events.iter().enumerate().take(n as usize) {
             let data = event.u64;
-            let flags = event.events as u32;
+            let flags = event.events;
 
             eprintln!(
                 "[EPOLL_THREAD] Event {}: data=0x{:x}, flags=0x{:x} (EPOLLIN={}, EPOLLOUT={}, EPOLLERR={}, EPOLLHUP={})",

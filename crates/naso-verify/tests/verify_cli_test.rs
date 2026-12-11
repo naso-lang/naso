@@ -17,7 +17,7 @@ use std::process::Command;
 /// Path to the `naso-verify` binary cargo built for this test run.
 fn binary() -> PathBuf {
     // `CARGO_BIN_EXE_<name>` is set by cargo for integration tests of a package's own bins.
-    PathBuf::from(env!("CARGO_BIN_EXE_naso-verify"))
+    PathBuf::from(std::env::var("CARGO_BIN_EXE_naso-verify").unwrap())
 }
 
 struct Run {

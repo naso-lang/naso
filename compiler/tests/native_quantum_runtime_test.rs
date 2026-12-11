@@ -76,7 +76,7 @@ fn build_and_run(name: &str, source: &str, runs: usize) -> Option<Vec<String>> {
     let obj = dir.join(format!("{name}.o"));
     let exe = dir.join(format!("{name}.exe"));
 
-    let built = Command::new(env!("CARGO_BIN_EXE_naso"))
+    let built = Command::new(std::env::var("CARGO_BIN_EXE_naso").unwrap())
         .args(["build", "--target", "llvm"])
         .arg(&src)
         .arg("-o")
@@ -303,7 +303,7 @@ fn the_source_language_offers_only_its_five_quantum_builtins() {
     let src = dir.join("prelude.naso");
     std::fs::write(&src, source).expect("write source");
     let ll = dir.join("prelude.ll");
-    let built = Command::new(env!("CARGO_BIN_EXE_naso"))
+    let built = Command::new(std::env::var("CARGO_BIN_EXE_naso").unwrap())
         .args(["build", "--target", "llvm"])
         .arg(&src)
         .arg("-o")
@@ -386,7 +386,7 @@ fn every_intrinsic_the_compiler_declares_is_defined_by_the_runtime() {
     std::fs::write(&src, &program).expect("write source");
 
     let ll = dir.join("out.ll");
-    let built = Command::new(env!("CARGO_BIN_EXE_naso"))
+    let built = Command::new(std::env::var("CARGO_BIN_EXE_naso").unwrap())
         .args(["build", "--target", "llvm"])
         .arg(&src)
         .arg("-o")

@@ -93,7 +93,7 @@ fn build_and_run(name: &str, source: &str, runs: usize) -> Option<Vec<String>> {
     let obj = dir.join(format!("{name}.o"));
     let exe = dir.join(format!("{name}.exe"));
 
-    let built = Command::new(env!("CARGO_BIN_EXE_naso"))
+    let built = Command::new(std::env::var("CARGO_BIN_EXE_naso").unwrap())
         .args(["build", "--target", "llvm"])
         .arg(&src)
         .arg("-o")
@@ -504,7 +504,7 @@ fn compile_to_ir(name: &str, source: &str) -> Option<String> {
     let src = dir.join(format!("{name}.naso"));
     std::fs::write(&src, source).expect("write source");
     let ll = dir.join(format!("{name}.ll"));
-    let built = Command::new(env!("CARGO_BIN_EXE_naso"))
+    let built = Command::new(std::env::var("CARGO_BIN_EXE_naso").unwrap())
         .args(["build", "--target", "llvm"])
         .arg(&src)
         .arg("-o")

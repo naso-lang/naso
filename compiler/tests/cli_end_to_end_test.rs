@@ -67,7 +67,7 @@ fn tool(name: &str) -> PathBuf {
 /// The `naso` binary built by cargo, next to the test executable.
 fn naso_bin() -> PathBuf {
     // `CARGO_BIN_EXE_<name>` is set for integration tests, which is the reliable path.
-    PathBuf::from(env!("CARGO_BIN_EXE_naso"))
+    PathBuf::from(std::env::var("CARGO_BIN_EXE_naso").unwrap())
 }
 
 /// Run a command with a deadline, returning its stdout on success.

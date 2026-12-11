@@ -53,7 +53,7 @@ fn diagnose(src: &str) -> (bool, String) {
     std::fs::write(&path, src).expect("write");
     let out = dir.join("t.ll");
 
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_naso"))
+    let status = std::process::Command::new(std::env::var("CARGO_BIN_EXE_naso").unwrap())
         .arg("build")
         .arg(&path)
         .arg("-o")

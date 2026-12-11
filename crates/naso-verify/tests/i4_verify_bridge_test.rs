@@ -38,7 +38,7 @@ fn quantize_i4(input: [1] Tensor[f32, 16], output: inout [1] Tensor[i4, 16], sca
 "#;
 
 fn binary() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_naso-verify"))
+    PathBuf::from(std::env::var("CARGO_BIN_EXE_naso-verify").unwrap())
 }
 
 fn tool(name: &str) -> String {

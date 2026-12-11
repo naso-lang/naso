@@ -49,7 +49,7 @@ use naso_compiler::codegen::{CodegenContext, CodegenTarget, OptLevel};
 
 /// Run the shipped CLI and return `(success, combined output)`.
 fn naso(args: &[&str]) -> (bool, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_naso"))
+    let out = Command::new(std::env::var("CARGO_BIN_EXE_naso").unwrap())
         .args(args)
         .output()
         .expect("naso binary runs");

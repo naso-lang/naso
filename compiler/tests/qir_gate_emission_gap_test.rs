@@ -42,7 +42,7 @@ fn write_source(dir: &Path, name: &str, source: &str) -> PathBuf {
 fn build(dir: &Path, name: &str, source: &str, target: &str) -> (bool, String) {
     let src = write_source(dir, name, source);
     let out = dir.join(format!("{name}.out"));
-    let result = Command::new(env!("CARGO_BIN_EXE_naso"))
+    let result = Command::new(std::env::var("CARGO_BIN_EXE_naso").unwrap())
         .args(["build", "--target", target])
         .arg(&src)
         .arg("-o")
@@ -260,7 +260,7 @@ fn the_qir_backend_still_works_for_a_program_with_no_quantum_operations() {
 fn the_typechecker_accepts_the_circuit_the_qir_backend_rejects() {
     let dir = scratch("typecheck");
     let src = write_source(&dir, "bell", ONE_GATE);
-    let result = Command::new(env!("CARGO_BIN_EXE_naso"))
+    let result = Command::new(std::env::var("CARGO_BIN_EXE_naso").unwrap())
         .args(["check"])
         .arg(&src)
         .output()

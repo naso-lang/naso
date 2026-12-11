@@ -12,10 +12,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use libc::{
-    EAGAIN, EFD_CLOEXEC, EFD_NONBLOCK, EPOLL_CLOEXEC, EPOLL_CTL_ADD, EPOLL_CTL_DEL,
-    EPOLL_CTL_MOD, EPOLLET, EPOLLIN, EPOLLOUT, EWOULDBLOCK, F_GETFL, F_SETFL, O_NONBLOCK,
-    c_int, c_void, epoll_create1, epoll_ctl, epoll_event, epoll_wait, eventfd, fcntl, read,
-    socklen_t, write,
+    EAGAIN, EFD_CLOEXEC, EFD_NONBLOCK, EPOLL_CLOEXEC, EPOLL_CTL_ADD, EPOLL_CTL_DEL, EPOLL_CTL_MOD,
+    EPOLLET, EPOLLIN, EPOLLOUT, EWOULDBLOCK, F_GETFL, F_SETFL, O_NONBLOCK, c_int, c_void,
+    epoll_create1, epoll_ctl, epoll_event, epoll_wait, eventfd, fcntl, read, socklen_t, write,
 };
 
 use crate::completion_queue::CompletionQueue;

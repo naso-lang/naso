@@ -553,19 +553,18 @@ fn run_watch(file: &str) {
     loop {
         std::thread::sleep(Duration::from_millis(500));
 
-        if let Ok(metadata) = fs::metadata(&file_path) {
-            if let Ok(modified) = metadata.modified() {
-                if last_modified.map_or(true, |last| modified > last) {
-                    last_modified = Some(modified);
-                    println!("\n🔄 File changed, rebuilding...");
-                    build_and_run(&file_path, output_name);
-                }
-            }
+        if let Ok(metadata) = fs::metadata(&file_path)
+            && let Ok(modified) = metadata.modified()
+            && last_modified.is_none_or(|last| modified > last)
+        {
+            last_modified = Some(modified);
+            println!("\n🔄 File changed, rebuilding...");
+            build_and_run(&file_path, output_name);
         }
     }
 }
 
-fn build_and_run(file_path: &PathBuf, output_name: &str) {
+fn build_and_run(file_path: &Path, output_name: &str) {
     use std::process::Command;
 
     // Build to LLVM IR
@@ -666,7 +665,6 @@ fn build_and_run(file_path: &PathBuf, output_name: &str) {
 
 /// `naso test` — Built-in test runner: discovers and runs test functions
 fn run_test(args: &[String]) {
-    use std::fs;
     use std::path::PathBuf;
     use std::process::Command;
 
@@ -1763,7 +1761,6 @@ fn run_pkg_command(args: &[String]) {
 
 /// `naso ci` — CI/CD template commands
 fn run_ci_command(args: &[String]) -> Result<(), String> {
-    use std::fs;
     use std::path::PathBuf;
 
     if args.is_empty() {

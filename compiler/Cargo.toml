@@ -69,6 +69,6 @@ proptest = "1"
 # silently emitting `/* unsupported */`) that string-matching cannot.
 naga = { version = "25", features = ["wgsl-in"] }
 
-# [[bin]]
+[[bin]]
 name = "naso"
 path = "src/main.rs"

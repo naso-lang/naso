@@ -10,7 +10,6 @@ use colored::Colorize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
-use walkdir::WalkDir;
 
 #[derive(Error, Debug)]
 pub enum EditionError {

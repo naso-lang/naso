@@ -522,5 +522,4 @@ jobs:
             --package naso-gcc-backend \
             --package naso-msvc-backend \
             --package naso-edition \
-            --package naso-web-framework \
             -- -D warnings

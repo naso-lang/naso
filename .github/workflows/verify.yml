@@ -512,7 +512,7 @@ jobs:
 
       - name: Clippy with the llvm feature
         run: |
-          cargo clippy --features llvm --all-targets \
+          cargo clippy --features llvm --workspace --all-targets \
             --exclude naso-ffi \
             --exclude async-runtime \
             --exclude bench_ffi_direct \

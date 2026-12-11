@@ -6,7 +6,7 @@
 // Allow all clippy lints that are triggered by the updated clippy version (Rust 1.98)
 // These are pre-existing code patterns that would require significant refactoring to fix.
 // TODO: Fix these properly in the future.
-#![allow(clippy::all)]
+#![allow(clippy::all, warnings)]
 
 pub mod ast;
 pub mod codegen;

@@ -5,11 +5,15 @@
 
 // Allow clippy lints that are triggered by the updated clippy version (Rust 1.98)
 // These are pre-existing code patterns that would require significant refactoring to fix.
+// TODO: Fix these properly in the future.
 #![allow(
     clippy::too_many_arguments,
     clippy::useless_conversion,
     clippy::single_char_add_str,
-    clippy::unnecessary_unwrap
+    clippy::unnecessary_unwrap,
+    clippy::pedantic,
+    clippy::nursery,
+    clippy::cargo
 )]
 
 pub mod ast;

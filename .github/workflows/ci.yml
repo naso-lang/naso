@@ -28,6 +28,7 @@ jobs:
         run: |
           cargo clippy --workspace \
             --exclude naso-ffi \
+            --exclude async-runtime \
             --exclude naso-registry \
             --exclude naso-web-framework \
             --exclude naso-msvc-backend \

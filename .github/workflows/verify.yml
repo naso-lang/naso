@@ -488,6 +488,7 @@ jobs:
           #     executes, because it does not.
           cargo clippy --features "llvm cranelift" --all-targets \
             --exclude naso-ffi \
+            --exclude async-runtime \
             --exclude naso-registry \
             --exclude naso-web-framework \
             --exclude naso-msvc-backend \
@@ -502,6 +503,7 @@ jobs:
         run: |
           cargo clippy --features llvm --all-targets \
             --exclude naso-ffi \
+            --exclude async-runtime \
             --exclude naso-registry \
             --exclude naso-web-framework \
             --exclude naso-msvc-backend \

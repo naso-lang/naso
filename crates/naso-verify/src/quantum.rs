@@ -479,8 +479,29 @@ pub fn encode_quantum_expr(
                 constraints.extend(encode_quantum_expr(body_expr, tracker)?);
             }
             for stmt in &block.stmts {
-                if let naso_compiler::ast::StmtKind::Expr(stmt_expr) = &stmt.kind {
-                    constraints.extend(encode_quantum_expr(stmt_expr, tracker)?);
+                match &stmt.kind {
+                    naso_compiler::ast::StmtKind::Expr(expr) => {
+                        constraints.extend(encode_quantum_expr(expr, tracker)?);
+                    }
+                    naso_compiler::ast::StmtKind::Let(binding) => {
+                        tracker.pending_name = match &binding.pattern.kind {
+                            naso_compiler::ast::pattern::PatternKind::Ident(id) => Some(id.name.clone()),
+                            _ => None,
+                        };
+                        constraints.extend(encode_quantum_expr(&binding.value, tracker)?);
+                        tracker.pending_name = None;
+                    }
+                    naso_compiler::ast::StmtKind::LetInOut(binding) => {
+                        tracker.pending_name = Some(binding.name.name.clone());
+                        constraints.extend(encode_quantum_expr(&binding.value, tracker)?);
+                        tracker.pending_name = None;
+                    }
+                    naso_compiler::ast::StmtKind::LetConsume(binding) => {
+                        tracker.pending_name = Some(binding.name.name.clone());
+                        constraints.extend(encode_quantum_expr(&binding.value, tracker)?);
+                        tracker.pending_name = None;
+                    }
+                    _ => {}
                 }
             }
         }

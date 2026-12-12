@@ -372,23 +372,9 @@ pub fn encode_quantity_expr(
             constraints.extend(encode_quantity_expr(&binding.value, tracker)?);
         }
         ExprKind::LetConsume(binding) => {
-            if let Some(qty) = binding.ty.as_ref().map(|t| t.quantity) {
-                let qk = QuantityKind::from_ast(&qty);
-                match qk {
-                    QuantityKind::Zero => tracker.register_erased(&binding.name.name, binding.span),
-                    QuantityKind::One => {
-                        tracker.allocate_linear(
-                            &binding.name.name,
-                            binding.span,
-                            AllocSite::Param(binding.name.name.clone()),
-                        );
-                    }
-                    QuantityKind::Bounded(n) => {
-                        tracker.register_bounded(&binding.name.name, n, binding.span)
-                    }
-                    QuantityKind::Many => {}
-                }
-            }
+            // `let consume y = x;` consumes the value `x` but does NOT create a new
+            // linear resource for `y`. The consumption of `x` is recorded by encoding
+            // the value expression. `y` is just a name for the already-consumed value.
             constraints.extend(encode_quantity_expr(&binding.value, tracker)?);
         }
         ExprKind::Block(block) => {
@@ -628,6 +614,9 @@ pub fn encode_quantity_stmt(
             constraints.extend(encode_quantity_expr(&binding.value, tracker)?);
         }
         naso_compiler::ast::StmtKind::LetConsume(binding) => {
+            // `let consume y = x;` consumes the value `x` but does NOT create a new
+            // linear resource for `y`. The consumption of `x` is recorded by encoding
+            // the value expression. `y` is just a name for the already-consumed value.
             constraints.extend(encode_quantity_expr(&binding.value, tracker)?);
         }
         naso_compiler::ast::StmtKind::Expr(expr) => {

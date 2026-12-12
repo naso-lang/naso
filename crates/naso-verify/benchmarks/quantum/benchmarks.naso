@@ -1,30 +1,30 @@
 // Valid: Bell pair creation - should verify (UNSAT for errors = correct)
-fn bell_pair() -> (Qubit, Qubit) {
-    let q0 = qalloc(1);
-    let q1 = qalloc(1);
-    hadamard(q0);
-    cnot(q0, q1);
-    return (q0, q1);
+fn bell_pair() -> ([1] Qubit, [1] Qubit) {
+    let [1] a: Qubit = qalloc(1);
+    let [1] b: Qubit = qalloc(1);
+    hadamard(a);
+    cnot(a, b);
+    (a, b)
 }
 
 // Valid: QFT on 4 qubits
-fn qft_4qubits() -> (Qubit, Qubit, Qubit, Qubit) {
-    let q0 = qalloc(1);
-    let q1 = qalloc(1);
-    let q2 = qalloc(1);
-    let q3 = qalloc(1);
-    hadamard(q0);
-    cnot(q0, q1);
-    cnot(q1, q2);
-    cnot(q2, q3);
-    return (q0, q1, q2, q3);
+fn qft_4qubits() -> ([1] Qubit, [1] Qubit, [1] Qubit, [1] Qubit) {
+    let [1] a: Qubit = qalloc(1);
+    let [1] b: Qubit = qalloc(1);
+    let [1] c: Qubit = qalloc(1);
+    let [1] d: Qubit = qalloc(1);
+    hadamard(a);
+    cnot(a, b);
+    cnot(b, c);
+    cnot(c, d);
+    (a, b, c, d)
 }
 
 // Valid: Teleportation circuit
-fn teleportation() {
-    let msg = qalloc(1);
-    let alice = qalloc(1);
-    let bob = qalloc(1);
+fn teleportation() -> bool {
+    let [1] msg: Qubit = qalloc(1);
+    let [1] alice: Qubit = qalloc(1);
+    let [1] bob: Qubit = qalloc(1);
     hadamard(alice);
     cnot(alice, bob);
     cnot(msg, alice);
@@ -33,70 +33,68 @@ fn teleportation() {
     let m2 = measure(alice);
     if m1 { X(bob); }
     if m2 { Z(bob); }
-    return ();
+    let _ = m1;
+    let _ = m2;
+    true
 }
 
 // Valid: Grover oracle for 2-qubit search
-fn grover_oracle_2qubits() -> (Qubit, Qubit) {
-    let q0 = qalloc(1);
-    let q1 = qalloc(1);
-    hadamard(q0);
-    hadamard(q1);
+fn grover_oracle_2qubits() -> ([1] Qubit, [1] Qubit) {
+    let [1] a: Qubit = qalloc(1);
+    let [1] b: Qubit = qalloc(1);
+    hadamard(a);
+    hadamard(b);
     // Oracle marks |11>
-    cnot(q0, q1);
-    hadamard(q0);
-    hadamard(q1);
-    return (q0, q1);
+    cnot(a, b);
+    hadamard(a);
+    hadamard(b);
+    (a, b)
 }
 
 // Valid: Simple error correction (3-qubit bit flip)
-fn bit_flip_code() -> (Qubit, Qubit, Qubit) {
-    let data = qalloc(1);
-    let anc1 = qalloc(1);
-    let anc2 = qalloc(1);
+fn bit_flip_code() -> ([1] Qubit, [1] Qubit, [1] Qubit) {
+    let [1] data: Qubit = qalloc(1);
+    let [1] anc1: Qubit = qalloc(1);
+    let [1] anc2: Qubit = qalloc(1);
     // Encode: data -> data, anc1, anc2
     cnot(data, anc1);
     cnot(data, anc2);
     // Syndrome measurement would go here
     // For benchmark, just return encoded state
-    return (data, anc1, anc2);
+    (data, anc1, anc2)
 }
 
 // Invalid: Missing uncomputation
 fn missing_uncomputation() {
-    let q = qalloc(1);
+    let [1] q: Qubit = qalloc(1);
     hadamard(q);
     // q never returned or uncomputed!
-    return ();
 }
 
 // Invalid: Measured but not reset
 fn measured_not_reset() {
-    let q = qalloc(1);
+    let [1] q: Qubit = qalloc(1);
     hadamard(q);
     let _ = measure(q);
     // q in classical state but not reset to |0>
-    return ();
 }
 
 // Invalid: Nested temp leak
 fn nested_temp_leak() {
-    let q1 = qalloc(1);
+    let [1] q1: Qubit = qalloc(1);
     {
-        let q2 = qalloc(1);
+        let [1] q2: Qubit = qalloc(1);
         cnot(q1, q2);
         // q2 not uncomputed before inner scope exit
     }
     // q1 entangled with uncomputed q2
-    return ();
 }
 
 // Invalid: Double allocation without free
 fn double_alloc_leak() {
-    let q1 = qalloc(1);
-    let q2 = qalloc(1);
+    let [1] q1: Qubit = qalloc(1);
+    let [1] q2: Qubit = qalloc(1);
     hadamard(q1);
     // q2 never used or freed
     // q1 never returned
-    return ();
 }

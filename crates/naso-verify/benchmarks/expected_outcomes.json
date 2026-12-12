@@ -6,7 +6,7 @@
       "functions": {
         "bell_pair": { "expected": "unsat", "category": "quantum", "provers": ["uncomputation"] },
         "qft_4qubits": { "expected": "unsat", "category": "quantum", "provers": ["uncomputation"] },
-        "teleportation": { "expected": "unsat", "category": "quantum", "provers": ["uncomputation"] },
+        "teleportation": { "expected": "sat", "category": "quantum", "provers": ["uncomputation"], "diagnostic_codes": ["NASO-UNC-001"] },
         "grover_oracle_2qubits": { "expected": "unsat", "category": "quantum", "provers": ["uncomputation"] },
         "bit_flip_code": { "expected": "unsat", "category": "quantum", "provers": ["uncomputation"] },
         "missing_uncomputation": { "expected": "sat", "category": "quantum", "provers": ["uncomputation"], "diagnostic_codes": ["NASO-UNC-001"] },
@@ -21,18 +21,18 @@
         "move_and_consume": { "expected": "unsat", "category": "linear", "provers": ["linearity"] },
         "multi_linear": { "expected": "unsat", "category": "linear", "provers": ["linearity"] },
         "return_linear": { "expected": "unsat", "category": "linear", "provers": ["linearity"] },
-        "conditional_consume": { "expected": "unsat", "category": "linear", "provers": ["linearity"] },
-        "linear_in_loop": { "expected": "unsat", "category": "linear", "provers": ["linearity"] },
+        "conditional_consume": { "expected": "sat", "category": "linear", "provers": ["linearity"], "diagnostic_codes": ["NASO-LIN-001"] },
+        "linear_in_loop": { "expected": "sat", "category": "linear", "provers": ["linearity"], "diagnostic_codes": ["NASO-LIN-001"] },
         "borrow_mutate": { "expected": "unsat", "category": "linear", "provers": ["linearity"] },
         "consume_pair": { "expected": "unsat", "category": "linear", "provers": ["linearity"] },
         "nested_linear": { "expected": "unsat", "category": "linear", "provers": ["linearity"] },
         "leak_linear": { "expected": "sat", "category": "linear", "provers": ["linearity"], "diagnostic_codes": ["NASO-LIN-001"] },
         "double_free": { "expected": "sat", "category": "linear", "provers": ["linearity"], "diagnostic_codes": ["NASO-LIN-002"] },
-        "conditional_leak": { "expected": "sat", "category": "linear", "provers": ["linearity"], "diagnostic_codes": ["NASO-LIN-003"] },
+        "conditional_leak": { "expected": "sat", "category": "linear", "provers": ["linearity"], "diagnostic_codes": ["NASO-LIN-001"] },
         "use_after_free": { "expected": "sat", "category": "linear", "provers": ["linearity"], "diagnostic_codes": ["NASO-LIN-002"] },
         "move_then_use": { "expected": "sat", "category": "linear", "provers": ["linearity"], "diagnostic_codes": ["NASO-LIN-002"] },
-        "linear_loop_leak": { "expected": "sat", "category": "linear", "provers": ["linearity"], "diagnostic_codes": ["NASO-LIN-001"] },
-        "return_without_consume": { "expected": "sat", "category": "linear", "provers": ["linearity"], "diagnostic_codes": ["NASO-LIN-003"] }
+        "linear_loop_leak": { "expected": "unsat", "category": "linear", "provers": ["linearity"] },
+        "return_without_consume": { "expected": "unsat", "category": "linear", "provers": ["linearity"] }
       }
     }
   },

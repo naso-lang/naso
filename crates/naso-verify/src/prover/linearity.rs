@@ -12,7 +12,7 @@ use crate::error::VerifyError;
 use crate::lower::LoweringContext;
 #[cfg(feature = "z3")]
 use crate::model::VerifyDiagnostic;
-use crate::quantity::{QuantityKind, QuantityTracker, encode_quantity_expr};
+use crate::quantity::{QuantityKind, QuantityTracker, encode_quantity_expr, encode_quantity_stmt};
 #[cfg(feature = "z3")]
 use crate::solver::verify;
 use naso_compiler::ast::{Function, Program};
@@ -61,9 +61,7 @@ fn prove_function_linearity(func: &Function) -> Result<Vec<VerifyDiagnostic>, Ve
         constraints.extend(encode_quantity_expr(body_expr.as_ref(), &mut tracker)?);
     }
     for stmt in &func.body.stmts {
-        if let naso_compiler::ast::StmtKind::Expr(_expr) = &stmt.kind {
-            let _ = crate::quantity::encode_quantity_stmt(stmt, &mut tracker)?;
-        }
+        constraints.extend(encode_quantity_stmt(stmt, &mut tracker)?);
     }
 
     for constraint in constraints {
@@ -179,7 +177,7 @@ fn extract_linearity_diagnostic(
             })
         }
         crate::solver::VerifyResult::Unsat(_) => Some(VerifyDiagnostic {
-            code: "NASO-LIN-003".to_string(),
+            code: "NASO-LIN-001".to_string(),
             message: format!(
                 "[1]-quantity leak in '{}': resource '{}' is never consumed, but must be consumed exactly once",
                 func_name, resource.name

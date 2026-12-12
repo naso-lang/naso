@@ -249,21 +249,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 fn run_provers_for_case(
     program: &naso_compiler::ast::Program,
-    _func_name: &str,
+    func_name: &str,
     provers: &[String],
 ) -> Result<Vec<naso_verify::model::VerifyDiagnostic>, String> {
     // Filter program to just the target function
-    // In real implementation, would extract function and run provers on it
-    // For now, run all provers on full program
+    let target_item = program.items.iter().find(|item| {
+        if let naso_compiler::ast::Item::Function(f) = item {
+            f.name.to_string() == func_name
+        } else {
+            false
+        }
+    });
+
+    let target_function = match target_item {
+        Some(naso_compiler::ast::Item::Function(f)) => f,
+        _ => {
+            return Err(format!("Function {} not found in program", func_name));
+        }
+    };
+
+    // Create a new program with only the target function
+    let filtered_program = naso_compiler::ast::Program {
+        items: vec![naso_compiler::ast::Item::Function(target_function.clone())],
+        span: program.span,
+    };
+
     let mut diagnostics = Vec::new();
 
     for prover in provers {
         match prover.as_str() {
             "uncomputation" => {
-                diagnostics.extend(run_uncomputation_prover(program).map_err(|e| e.to_string())?);
+                diagnostics.extend(run_uncomputation_prover(&filtered_program).map_err(|e| e.to_string())?);
             }
             "linearity" => {
-                diagnostics.extend(run_linearity_prover(program).map_err(|e| e.to_string())?);
+                diagnostics.extend(run_linearity_prover(&filtered_program).map_err(|e| e.to_string())?);
             }
             _ => {}
         }

@@ -1,36 +1,38 @@
 // Valid: Linear resource consumed exactly once
-fn consume_once(x: [1] i32) -> i32 {
-    linear_free(x)
-    return 0;
+fn consume_once(x: [1] i32) {
+    let consume y = x;
+    let _ = y;
 }
 
 // Valid: Linear resource moved and consumed
-fn move_and_consume(x: [1] i32) -> i32 {
+fn move_and_consume(x: [1] i32) {
     let y = x; // Move
-    linear_free(y)
-    return 0;
+    let _ = y;
 }
 
 // Valid: Multiple linear resources consumed
-fn multi_linear(x: [1] i32, y: [1] f64) -> (i32, f64) {
-    let x_val = linear_free(x);
-    let y_val = linear_free(y);
-    return (x_val, y_val);
+fn multi_linear(x: [1] i32, y: [1] f32) {
+    let consume a = x;
+    let consume b = y;
+    let _ = a;
+    let _ = b;
 }
 
 // Valid: Linear resource returned from function
 fn return_linear() -> [1] i32 {
-    return linear_alloc(42);
+    let q = 42;
+    q
 }
 
 // Valid: Conditional consumption on all paths
-fn conditional_consume(cond: bool, x: [1] i32) -> i32 {
+fn conditional_consume(cond: bool, x: [1] i32) {
     if cond {
-        linear_free(x)
+        let consume a = x;
+        let _ = a;
     } else {
-        linear_free(x)
+        let consume a = x;
+        let _ = a;
     }
-    return 0;
 }
 
 // Valid: Linear resource in loop (consumed each iteration)
@@ -38,21 +40,23 @@ fn linear_in_loop(n: [1] i32) -> i32 {
     let mut sum = 0;
     for i in 0..n {
         let item = linear_alloc(i);
-        sum = sum + linear_free(item);
+        sum = sum + item; // item consumed implicitly
     }
-    return sum;
+    sum
 }
 
 // Valid: Borrow pattern with inout (MVS)
-fn borrow_mutate(x: [1] i32) {
-    *x = *x + 1;
-    return ();
+fn borrow_mutate(x: [1] i32) -> [1] i32 {
+    let inout y = x;
+    y
 }
 
 // Valid: Linear pair consumed
-fn consume_pair(p: [1] (i32, f64)) -> (i32, f64) {
+fn consume_pair(p: [1] (i32, f32)) -> (i32, f32) {
     let (a, b) = p;
-    return (linear_free(a), linear_free(b));
+    let consume a1 = a;
+    let consume b1 = b;
+    (a1, b1)
 }
 
 // Valid: Nested linear with proper scoping
@@ -60,47 +64,45 @@ fn nested_linear() {
     let x = linear_alloc(1);
     {
         let y = linear_alloc(2);
-        linear_free(y);
+        let _ = y;
     }
-    linear_free(x);
-    return ();
+    let _ = x;
 }
 
 // Invalid: Unused linear resource (leak)
 fn leak_linear(x: [1] i32) {
     // x never consumed!
-    return ();
 }
 
 // Invalid: Double free
 fn double_free(x: [1] i32) {
-    linear_free(x);
-    linear_free(x); // Double use!
-    return ();
+    let consume a = x;
+    let consume b = x; // Double use!
+    let _ = a;
+    let _ = b;
 }
 
 // Invalid: Conditional leak (not consumed on all paths)
 fn conditional_leak(cond: bool, x: [1] i32) {
     if cond {
-        linear_free(x);
+        let consume a = x;
+        let _ = a;
     }
     // x not consumed when cond is false
-    return ();
 }
 
 // Invalid: Linear used after free
 fn use_after_free(x: [1] i32) -> i32 {
-    let val = linear_free(x);
-    let _ = linear_free(x); // Second use!
-    return val;
+    let consume a = x;
+    let _ = a;
+    let _ = x; // Second use!
 }
 
 // Invalid: Move then use original
 fn move_then_use(x: [1] i32) {
     let y = x;
-    linear_free(y);
+    let _ = y;
     let _ = x; // x used after move!
-    return ();
 }
 
 // Invalid: Linear in loop not consumed
@@ -109,11 +111,10 @@ fn linear_loop_leak(n: i32) {
         let item = linear_alloc(i);
         // item never freed in loop!
     }
-    return ();
 }
 
 // Invalid: Return without consuming linear param
 fn return_without_consume(x: [1] i32) -> [1] i32 {
     // x not consumed, just returned (might be OK if caller consumes)
-    return x;
+    x
 }

@@ -369,7 +369,6 @@ jobs:
             --package naso-gates \
             --package nasoc-wasm \
             --package naso-verify \
-            --package naso-cloud \
             --package naso-gcc-backend \
             --package naso-msvc-backend \
             --package naso-edition \

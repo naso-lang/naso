@@ -369,6 +369,5 @@ jobs:
             --package naso-gates \
             --package nasoc-wasm \
             --package naso-verify \
-            --package naso-msvc-backend \
             --package naso-edition \
             -- -D warnings

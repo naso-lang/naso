@@ -30,7 +30,7 @@ layout: hextra-home
 {{< /callout >}}
 
 <div class="hx:mt-6 hx:mb-6">
-{{< hextra/hero-section heading="h2" >}}Four Core Pillars{{< /hextra/hero-section >}}
+{{< hextra/hero-section heading="h2" >}}Four Core Pillars (Implemented & Tested){{< /hextra/hero-section >}}
 </div>
 
 {{< cards >}}
@@ -94,6 +94,31 @@ fn safe_get(arr: [*] [N] f64, idx: usize) -> f64 {
 </div>
 
 <div class="hx:mt-6 hx:mb-6">
+{{< hextra/hero-section heading="h2" >}}Honest Status (Measured, Not Aspirational){{< /hextra/hero-section >}}
+</div>
+
+{{< callout type="warning" emoji="📋" >}}
+**What Works (CI-verified):**
+- **LLVM backend**: Native execution of quantum + classical kernels (qalloc, hadamard, cnot, measure, tensors, control flow)
+- **Sub-byte i4 tensors**: Real packing — 2 values/byte, measured by execution test
+- **naso-verify**: 68 tests passing, exit codes 0/1/2 for discharged/refuted/undecided
+- **naso-gates**: 50 tests, CPU state-vector simulator for QIR intrinsics
+- **naso_std tensor ops**: 20 tests, element-wise ops compute real values
+- **QIR emission**: Structural (validated circuit text, not QPU execution)
+- **WGSL emission**: Validated with `naga` (no GPU execution environment)
+- **Playground**: WASM compiler at play.nasolang.org
+
+**Known Gaps:**
+- **Cranelift backend**: Not implemented (explicitly refused)
+- **naso-ffi / naso-async-runtime**: Compilation errors (see STATE.md)
+- **`naso verify` subcommand**: Doesn't exist — use `naso-verify` binary (Cargo cycle)
+- **`u4` distinct from `i4`**: Not implemented (reuses signed path)
+- **Float reasoning**: Exact reals only, NOT IEEE-754
+- **`round`**: Axiomatized by bounding property, no closed form
+- **Odd `i4` extents**: Partial trailing byte — unspecified, not rejected
+{{< /callout >}}
+
+<div class="hx:mt-6 hx:mb-6">
 {{< hextra/hero-section heading="h2" >}}Philosophy & FDR Teaser{{< /hextra/hero-section >}}
 </div>
 
@@ -112,7 +137,8 @@ fn safe_get(arr: [*] [N] f64, idx: usize) -> f64 {
   {{< card link="/docs/overview/whitepaper/" title="Technical Whitepaper" subtitle="Deep dive into the four architectural pillars, formal guarantees, and target execution ecosystem." >}}
   {{< card link="/docs/spec/" title="Language Specification" subtitle="Complete formal grammar, type rules, operational semantics, and verification engine details." >}}
   {{< card link="/docs/philosophy/" title="Philosophy & Zen" subtitle="The four axioms, ten aphorisms, explicit non-goals, and the full FDR list." >}}
-  {{< card link="/docs/stdlib/" title="Standard Library" subtitle="API reference for `std::quantum`, `std::poly`, `std::smt`, `std::mem`, `std::math`." >}}
+  {{< card link="/docs/stdlib/" title="Standard Library" subtitle="API reference for `std::quantum`, `std::tensor`, `std::sys`, `std::alloc`." >}}
   {{< card link="/docs/verification/" title="Formal Verification" subtitle="naso-verify SMT engine, error code matrix, soundness proofs, and workflow." >}}
   {{< card link="/docs/qtt/" title="Quantitative Type Theory" subtitle="Deep dive into QTT quantities, semiring, typing judgments, and advanced examples." >}}
+  {{< card link="/docs/LIMITATIONS/" title="Limitations (Measured)" subtitle="Capability matrix generated from tests — what each backend actually accepts/refuses." >}}
 {{< /cards >}}
